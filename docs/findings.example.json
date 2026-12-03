@@ -1,0 +1,34 @@
+[
+  {
+    "camera_id": "MAMONOVO#6",
+    "checked_at": "2026-11-30T05:54:43",
+    "score": 31,
+    "status": "red",
+    "defects": [
+      {"type": "branches", "severity": 4, "area_pct": 38.5, "action": "обрезать ветки", "remote_fixable": false, "confidence": 0.86}
+    ],
+    "evidence_frame": "frames/MAMONOVO#6.jpeg",
+    "reference_frame": null
+  },
+  {
+    "camera_id": "PARADN2#11",
+    "checked_at": "2026-11-30T08:01:52",
+    "score": 88,
+    "status": "green",
+    "defects": [],
+    "evidence_frame": "frames/PARADN2#11.jpeg",
+    "reference_frame": "references/PARADN2#11_day.jpeg"
+  },
+  {
+    "camera_id": "KALININGRADSKAY#11",
+    "checked_at": "2026-11-29T22:40:10",
+    "score": 54,
+    "status": "yellow",
+    "defects": [
+      {"type": "too_dark", "severity": 3, "area_pct": 100.0, "action": "проверить ИК-подсветку / освещение", "remote_fixable": false, "confidence": 0.71},
+      {"type": "wrong_clock", "severity": 2, "area_pct": 0.0, "action": "синхронизировать время (NTP)", "remote_fixable": true, "confidence": 0.95}
+    ],
+    "evidence_frame": "frames/KALININGRADSKAY#11.jpeg",
+    "reference_frame": null
+  }
+]
