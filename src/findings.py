@@ -27,20 +27,32 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 
 # тип дефекта -> (действие, можно ли удалённо, ONVIF-команда или None)
+# Кому уходит заявка. Ветки режет не подрядчик по камерам, а городская служба; то, что чинится удалённо,
+# сначала пробует инженер «Безопасного города», и только если не помогло — выезд подрядчика.
+CONTRACTOR = "подрядчик по обслуживанию камер"
+CITY = "городская служба: обрезка деревьев"
+REMOTE = "инженер «Безопасного города», удалённо"
+OPERATOR = "оператор"
+
+# тип -> (неисправность, как её назовёт эксплуатация; действие; чинится удалённо; команда ONVIF; кому)
 DEFECTS = {
-    "no_signal": ("проверить питание и канал связи", False, None),
-    "frozen": ("перезагрузить камеру", True, "SystemReboot"),
-    "too_dark": ("проверить ИК-подсветку / освещение", False, None),
-    "overexposed": ("настроить экспозицию / WDR", True, "SetImagingSettings: Exposure, WideDynamicRange"),
-    "blur": ("запустить автофокус; не помогло — навести фокус на месте", True, "Imaging Move: AutoFocus"),
-    "dirt": ("почистить объектив / купол", False, None),
-    "droplets_frost": ("включить дворник / обогрев; не помогло — выезд", True, "SendAuxiliaryCommand: tt:Wiper|On"),
-    "low_res_stream": ("переключить на основной поток", True, "Media: основной профиль потока"),
-    "ir_stuck": ("вернуть ИК-фильтр в режим «авто»", True, "SetImagingSettings: IrCutFilter=AUTO"),
-    "branches": ("обрезать ветки", False, None),
-    "stripes": ("проверить питание, заземление и кабель камеры", False, None),
-    "shift": ("вернуть ракурс / пресет", True, "PTZ GotoPreset / GotoHomePosition"),
-    "check": ("посмотреть оператору: кадр подозрительный", False, None),
+    "no_signal": ("Нет изображения", "проверить питание и канал связи камеры", False, None, CONTRACTOR),
+    "frozen": ("Зависание видеопотока", "перезагрузить камеру; не помогло — выезд", True, "SystemReboot", REMOTE),
+    "too_dark": ("Не работает ИК-подсветка или закрыт объектив", "проверить ИК-подсветку и освещение на объекте", False, None, CONTRACTOR),
+    "overexposed": ("Засветка: сбита экспозиция или в объектив светит прожектор", "настроить экспозицию / WDR; не помогло — изменить ракурс", True,
+                    "SetImagingSettings: Exposure, WideDynamicRange", REMOTE),
+    "blur": ("Сбит фокус", "запустить автофокус; не помогло — навести фокус на месте", True, "Imaging Move: AutoFocus", REMOTE),
+    "dirt": ("Загрязнён купол или объектив", "почистить купол / объектив", False, None, CONTRACTOR),
+    "droplets_frost": ("Капли или запотевание купола", "включить обогрев / дворник; не помогло — выезд, проверить герметичность", True,
+                       "SendAuxiliaryCommand: tt:Wiper|On", REMOTE),
+    "low_res_stream": ("Камера отдаёт поток низкого качества", "переключить на основной поток", True, "Media: основной профиль потока", REMOTE),
+    "ir_stuck": ("Завис ИК-фильтр: днём включён ночной режим", "вернуть ИК-фильтр в режим «авто»; не помогло — выезд", True,
+                 "SetImagingSettings: IrCutFilter=AUTO", REMOTE),
+    "branches": ("Ветка в кадре", "обрезать ветки перед камерой", False, None, CITY),
+    "cobweb": ("Паутина перед объективом", "очистить купол от паутины", False, None, CONTRACTOR),
+    "stripes": ("Помехи в видеосигнале (полосы)", "проверить питание, заземление и кабель камеры", False, None, CONTRACTOR),
+    "shift": ("Сбит ракурс", "вернуть камеру в пресет", True, "PTZ GotoPreset / GotoHomePosition", REMOTE),
+    "check": ("Требует просмотра", "посмотреть кадр и решить, дефект это или норма", False, None, OPERATOR),
 }
 SOFT_FLAGS = ["f_too_dark", "f_low_contrast", "f_blur", "f_letterbox"]
 REASONS = {"f_too_dark": "очень тёмный кадр", "f_low_contrast": "низкий контраст",
@@ -55,10 +67,22 @@ CRISP_MUDDY = 0.15         # ниже — края размыты по всем�
 CRISP_BLIND = 0.07         # ниже — почти ничего не видно
 
 
-def defect(kind, severity, confidence, source, area_pct=100.0):
-    action, remote, onvif = DEFECTS[kind]
-    return {"type": kind, "severity": int(severity), "area_pct": area_pct, "action": action,
-            "remote_fixable": remote, "onvif": onvif, "confidence": round(float(confidence), 2), "source": source}
+def defect(kind, severity, confidence, source, evidence="", area_pct=100.0):
+    fault, action, remote, onvif, to = DEFECTS[kind]
+    return {"type": kind, "fault": fault, "severity": int(severity), "area_pct": area_pct, "action": action,
+            "remote_fixable": remote, "onvif": onvif, "recipient": to, "fallback": CONTRACTOR if remote else None,
+            "confidence": round(float(confidence), 2), "source": source, "evidence": evidence}
+
+
+def persist(m, strict=True):
+    """Основание от модели: на скольких кадрах серии и за какое время виден дефект.
+    strict — считаем кадры выше порога тревоги; иначе — кадры, где модель считает дефект вероятнее нормы.
+    Время — по времени файлов серии (метки в именах файлов — не время съёмки: яркость по ним не меняется день/ночь)."""
+    if m is None or "n_frames" not in m or pd.isna(m.get("n_frames")):
+        return "модель по ключевому кадру"
+    hit = int(m.n_alarm) if strict else int(m.get("n_suspect", m.n_alarm))
+    span = f"{m.span_min:.0f} мин" if m.span_min >= 1 else f"{m.span_min * 60:.0f} с"
+    return f"держится на {hit} из {int(m.n_frames)} кадров серии, снятой за {span}"
 
 
 # Проверка здравым смыслом для находок модели (по разбору «красных» камер части 4 глазами):
@@ -72,6 +96,12 @@ SHARP = 150          # дисперсия лапласиана слоя А: у �
 INDOOR = 0.15        # CLIP zero-shot: p_outdoor ниже — камера точно в помещении
 
 
+# Паутина — новый класс, выучен только на синтетике. Глазами (04.12): днём модель путает её с тенью, забором,
+# разметкой; настоящие случаи — ночью, когда ИК-подсветка отражается от нитей. Поэтому: только ночью, только если
+# держится всю серию, и не выше «под вопросом» — решает оператор.
+NIGHT_ONLY = {"cobweb"}
+
+
 def sanity(found, a, m):
     indoor = m is not None and float(m.p_outdoor) < INDOOR
     out = []
@@ -79,6 +109,10 @@ def sanity(found, a, m):
         if d["source"].startswith("model"):
             if indoor and d["type"] in OUTDOOR_ONLY:
                 continue
+            if d["type"] in NIGHT_ONLY:
+                if a.light == "day" or m is None or not bool(m.alarm):
+                    continue
+                d = dict(d, severity=min(d["severity"], 2), confidence=min(d["confidence"], 0.79))
             if indoor or (float(a.sharpness) > SHARP and d["type"] in BLURRY):
                 d = dict(d, severity=min(d["severity"], 2), confidence=min(d["confidence"], 0.79))
         out.append(d)
@@ -91,26 +125,29 @@ def camera_defects(a, m, rejected, crisp=None):
     found = []
     # 1) жёсткие правила: такие кадры модель может не знать, а правило не ошибается
     if a.brightness < 8:
-        found.append(defect("no_signal", 5, 0.9, "rule") if a.contrast < 5 else defect("too_dark", 5, 0.85, "rule"))
+        ev = f"средняя яркость кадра {a.brightness:.0f} из 255"
+        found.append(defect("no_signal", 5, 0.9, "rule", ev) if a.contrast < 5 else defect("too_dark", 5, 0.85, "rule", ev))
     if bool(a.get("frozen", False)):
-        found.append(defect("frozen", 4, 0.9, "rule"))
+        found.append(defect("frozen", 4, 0.9, "rule", "первый и последний кадры серии совпадают"))
     if a.light == "day" and bool(a.is_ir):
-        found.append(defect("ir_stuck", 3, 0.6, "rule"))
+        found.append(defect("ir_stuck", 3, 0.6, "rule", "днём кадр чёрно-белый, как в ИК-режиме"))
     # 2) модель
     muddy = crisp is not None and crisp < CRISP_MUDDY
     if m is not None and m.p_defect > 0.5 and m.top_defect in BLUR_LIKE and muddy:
         # модель подозревает муть + края размыты по всему кадру -> подтверждённый дефект, а не «на проверку»
         sev = max(int(m.severity), 5 if crisp < CRISP_BLIND else 4)
-        found.append(defect(m.top_defect, sev, max(float(m.p_defect), 0.8), "model+crisp"))
+        found.append(defect(m.top_defect, sev, max(float(m.p_defect), 0.8), "model+crisp",
+                            f"{persist(m, strict=False)}; края размыты по всему кадру (чёткость {crisp:.2f} при норме 0,3–0,7)"))
     elif m is not None:
         if m.alarm:
-            found.append(defect(m.top_defect, m.severity, m.p_defect, "model"))
+            found.append(defect(m.top_defect, m.severity, m.p_defect, "model", persist(m)))
         elif m.p_defect > SUSPECT_FROM and not rejected:
-            found.append(defect(m.top_defect, max(1, m.severity - 1), m.p_defect * 0.6, "model"))
+            found.append(defect(m.top_defect, max(1, m.severity - 1), m.p_defect * 0.6, "model",
+                                f"модель не уверена: {persist(m, strict=False)}"))
     # 3) мягкие флаги слоя А -> одна запись «посмотреть оператору» с причинами (если оператор ещё не отклонил)
     reasons = [REASONS[f] for f in SOFT_FLAGS if bool(a.get(f, False))]
     if reasons and not rejected and not any(d["confidence"] >= 0.8 for d in found):
-        d = defect("check", 2, 0.35, "rule")
+        d = defect("check", 2, 0.35, "rule", ", ".join(reasons))
         d["reasons"] = reasons
         found.append(d)
     found = sanity(found, a, m)
@@ -186,7 +223,8 @@ def main():
             if cam in stripes.index and bool(stripes.loc[cam, "stripes"]):
                 # правило src/stripes.py: периодические горизонтальные полосы на тёмном кадре
                 conf = min(0.95, 0.6 + float(stripes.loc[cam, "stripe_score"]))
-                defects = [d for d in defects if d["type"] != "check"] + [defect("stripes", 3, conf, "rule")]
+                defects = [d for d in defects if d["type"] != "check"] + [defect("stripes", 3, conf, "rule",
+                           "периодические горизонтальные полосы на кадрах серии")]
                 defects.sort(key=lambda d: -d["confidence"])
             score, status = score_and_status(defects)
         if not args.no_frames and not (frames / f"{safe}.jpg").exists():
@@ -198,7 +236,8 @@ def main():
         out.append({
             "camera_id": cam, "group": a.group if "group" in a else cam.split("#")[0],
             "checked_at": a.mtime, "light": a.light,
-            "is_outdoor": None if m is None else bool(m.p_outdoor > 0.5),
+            # «в помещении» — только при уверенном CLIP (тот же порог, что в проверке здравым смыслом), иначе не пишем
+            "is_outdoor": None if m is None else True if m.p_outdoor > 0.5 else False if m.p_outdoor < INDOOR else None,
             "lat": None, "lon": None,                # координат в данных нет — заглушка до реестра камер
             "score": score, "status": status, "defects": defects,
             "operator_verdict": "normal" if cam in rejected else None,

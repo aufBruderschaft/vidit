@@ -202,7 +202,7 @@ h3{font-size:12.5px;font-weight:500;color:var(--muted);margin-bottom:6px}
         <div class="pill"><b id="lv-status">Нет эталона</b><span id="lv-reason">запомните, как камера должна видеть</span></div>
       </div>
       <video id="lv-video" autoplay playsinline muted hidden></video>
-      <p class="src">Кадр делится на сетку 8×8, резкость каждого участка сравнивается с эталоном. Тревога — только если изменение держится дольше секунды. Красным отмечены участки, потерявшие резкость. Кадры никуда не отправляются.</p>
+      <p class="src">Кадр делится на сетку 8×8, резкость каждого участка сравнивается с эталоном. Тревога — только если изменение держится 10 секунд: человек, фары или мигнувший свет проходят быстрее. На уличной камере то же делается по серии снимков за 10–30 минут. Красным отмечены участки, потерявшие резкость. Кадры никуда не отправляются.</p>
     </section>
     <aside class="panel">
       <h3>Цикл заявки</h3>
@@ -222,9 +222,12 @@ h3{font-size:12.5px;font-weight:500;color:var(--muted);margin-bottom:6px}
 <div class="toast" id="toast" role="status"></div>
 
 <script>
-const TYPE_RU = {no_signal:"Нет изображения", frozen:"Изображение зависло", too_dark:"Слишком темно", overexposed:"Засветка",
-  blur:"Расфокус", dirt:"Загрязнение объектива", droplets_frost:"Капли, иней или запотевание", low_res_stream:"Поток низкого качества",
-  ir_stuck:"Днём включён ночной режим", branches:"Ветки в кадре", shift:"Сдвиг ракурса", stripes:"Полосы-помехи", check:"Подозрительный кадр"};
+// названия — как у эксплуатации: неисправность камеры, а не «как выглядит картинка»
+const TYPE_RU = {no_signal:"Нет изображения", frozen:"Зависание видеопотока", too_dark:"Не работает ИК-подсветка", overexposed:"Засветка, сбита экспозиция",
+  blur:"Сбит фокус", dirt:"Загрязнён купол", droplets_frost:"Капли или запотевание купола", low_res_stream:"Поток низкого качества",
+  ir_stuck:"Завис ИК-фильтр", branches:"Ветка в кадре", cobweb:"Паутина", shift:"Сбит ракурс", stripes:"Помехи в видеосигнале", check:"Требует просмотра"};
+const lc = s => s ? s[0].toLowerCase() + s.slice(1) : s;   // «Не работает ИК-…» -> «не работает ИК-…»
+const ASK = new URLSearchParams(location.search).has("ask");   // вопросы помощнику — только в режиме ?ask
 const STATUS_RU = {red:"Не видит", yellow:"Под вопросом", green:"Видит", unknown:"Нет данных"};
 const ST = {red:"var(--red)", yellow:"var(--yellow)", green:"var(--green)", unknown:"var(--none)"};
 const CORNERS = `<span class="c tl"></span><span class="c tr"></span><span class="c bl"></span><span class="c br"></span>`;
@@ -232,7 +235,7 @@ const thumb = (src, st) => `<span class="thumb vf" style="--st:${st}"><img loadi
 const SOURCE_RU = {model:"нашла модель", "model+crisp":"нашла модель, подтвердила проверка чёткости", rule:"сработало правило"};
 const LIGHT_RU = {day:"день", twilight:"сумерки", night:"ночь"};
 const MONTHS = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
-const REPORTABLE = ["branches","stripes","blur","dirt","droplets_frost","too_dark","overexposed","shift","no_signal","frozen","ir_stuck","low_res_stream"];
+const REPORTABLE = ["branches","cobweb","dirt","droplets_frost","blur","stripes","too_dark","overexposed","shift","no_signal","frozen","ir_stuck","low_res_stream"];
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
@@ -310,8 +313,8 @@ function explain(c){
   const d=c.defects[0];
   if(!d) return "Автоматические проверки отклонений не нашли. Если на кадре всё же что-то не так, сообщите о проблеме: это попадёт в заявку и в примеры для дообучения модели.";
   if(d.type==="check") return `Простые проверки заметили отклонения (${(d.reasons||[]).join(", ")}), модель их не подтвердила. Посмотрите кадр: если всё в порядке, отметьте как норму — камера больше не попадёт в очередь.`;
-  const who = d.source.startsWith("model") ? "Модель по кадру видит" : "Правило фиксирует";
-  return `${who}: ${TYPE_RU[d.type].toLowerCase()}, сила ${d.severity} из 5, уверенность ${Math.round(d.confidence*100)}%. ${d.remote_fixable ? "Сначала стоит попробовать удалённую команду: выезд может не понадобиться." : "Удалённо это не исправить, нужен выезд."}`;
+  const to = d.recipient ? ` Кому: ${d.recipient}${d.fallback ? `; не поможет — ${d.fallback}` : ""}.` : "";
+  return `${d.fault || TYPE_RU[d.type]}. Основание: ${d.evidence || "кадр-доказательство"}. Что сделать: ${d.action}.${to}`;
 }
 function renderDetail(){
   if(S.view==="open") return renderOpen();
@@ -319,18 +322,19 @@ function renderDetail(){
   if(!c){ $("#detail").innerHTML=`<p class="empty">Выберите камеру слева.</p>`; return; }
   const v=c.verdict, rep=v?.verdict==="report";
   const status = rep ? "red" : c.status;
-  const reason = rep ? TYPE_RU[v.defect_type].toLowerCase()+", отметил оператор" : c.defects[0] ? TYPE_RU[c.defects[0].type].toLowerCase() : c.status==="unknown" ? "кадр повреждён" : "проверки проблем не нашли";
-  const TAG = {confirm:"Подтверждено, заявка создана", reject:"Отмечено как норма", report:"Отмечено оператором, заявка создана"};
+  const reason = rep ? lc(TYPE_RU[v.defect_type])+", отметил оператор" : c.defects[0] ? TYPE_RU[c.defects[0].type].toLowerCase() : c.status==="unknown" ? "кадр повреждён" : "проверки проблем не нашли";
+  const TAG = {confirm:"Подтверждено, заявка отправлена", reject:"Отмечено как норма", report:"Отмечено оператором, заявка отправлена"};
   const buttons = v ? `<button class="btn primary" id="next">Следующая камера<kbd>↓</kbd></button><button class="btn link" id="undo">Отменить решение</button>`
     : (c.defects.length || c.status==="unknown")
-      ? `<button class="btn primary" id="ok">Подтвердить и создать заявку<kbd>Y</kbd></button><button class="btn ghost" id="no">Это норма<kbd>N</kbd></button><button class="btn link" id="rep">Причина другая</button>`
+      ? `<button class="btn primary" id="ok">Подтвердить и отправить заявку<kbd>Y</kbd></button><button class="btn ghost" id="no">Это норма<kbd>N</kbd></button><button class="btn link" id="rep">Причина другая</button>`
       : `<button class="btn ghost" id="rep">Сообщить о проблеме</button>`;
-  const faults = c.defects.map(d=>`<div class="fault"><div><div class="n">${esc(TYPE_RU[d.type])}</div>
-      <div class="s">${SOURCE_RU[d.source]||"сработало правило"}, сила ${d.severity} из 5${d.reasons?": "+esc(d.reasons.join(", ")):""}</div></div>
+  const faults = c.defects.map(d=>`<div class="fault"><div><div class="n">${esc(d.fault || TYPE_RU[d.type])}</div>
+      <div class="s">${esc(d.evidence || SOURCE_RU[d.source] || "сработало правило")}</div></div>
       <div class="p">${Math.round(d.confidence*100)}%</div><div class="bar"><i style="width:${Math.round(d.confidence*100)}%"></i></div></div>`).join("")
     || `<div class="fault"><div class="s">${c.status==="unknown" ? "Нет пригодного кадра для проверки" : "Ничего не найдено"}</div></div>`;
   const acts = rep ? actHtml(v.ticket.onvif, v.ticket.method, v.ticket.work)
-    : c.defects.filter(d=>d.type!=="check").map(d=>actHtml(d.remote_fixable && d.onvif, d.remote_fixable?"удалённо, без выезда":"выезд бригады", d.action)).join("")
+    : c.defects.filter(d=>d.type!=="check").map(d=>actHtml(d.remote_fixable && d.onvif,
+        d.recipient ? d.recipient + (d.fallback ? `; не поможет — ${d.fallback}` : "") : (d.remote_fixable?"удалённо, без выезда":"выезд бригады"), d.action)).join("")
       || (c.status==="unknown" ? actHtml(null,"проверка канала","проверить связь и питание, запросить свежий кадр")
          : c.defects.length ? actHtml(null,"проверка оператором","посмотреть кадр и решить, норма это или дефект") : actHtml(null,"действий не требуется","камера видит нормально"));
   $("#detail").innerHTML = `
@@ -338,10 +342,10 @@ function renderDetail(){
       ${v?`<span class="tag">${TAG[v.verdict]}</span>`:""}</div>
     <div class="frame vf" style="--st:${ST[status]}"><img src="/${esc(c.evidence_frame)}" alt="Кадр камеры ${esc(c.camera_id)}">${CORNERS}
       <div class="pill"><b>${STATUS_RU[status]}</b><span>${esc(reason)}</span></div></div>
-    <div class="abar"><p class="explain">${esc(rep ? `Проверки проблем не нашли, оператор отметил: ${TYPE_RU[v.defect_type].toLowerCase()}. Это пропуск системы — кадр уйдёт в примеры для дообучения.` : c.assistant || explain(c))}${
-      !rep && c.assistant ? `<br><span style="font-size:12.5px;color:var(--muted)">Пояснение написал локальный помощник (${esc(c.assistant_model)}). Решение — за вами.</span>` : ""}</p>
+    <div class="abar"><p class="explain">${esc(rep ? `Проверки проблем не нашли, оператор отметил: ${lc(TYPE_RU[v.defect_type])}. Это пропуск системы — кадр уйдёт в примеры для дообучения.` : (ASK && c.assistant) || explain(c))}${
+      !rep && ASK && c.assistant ? `<br><span style="font-size:12.5px;color:var(--muted)">Пояснение написал локальный помощник (${esc(c.assistant_model)}). Решение — за вами.</span>` : ""}</p>
       <div class="btns">${buttons}</div></div>
-    ${LLM && (c.defects.length || c.status==="unknown") ? `<form class="ask" id="ask"><input id="ask-q" maxlength="300" autocomplete="off" aria-label="Вопрос помощнику"
+    ${ASK && LLM && (c.defects.length || c.status==="unknown") ? `<form class="ask" id="ask"><input id="ask-q" maxlength="300" autocomplete="off" aria-label="Вопрос помощнику"
         placeholder="Спросить помощника про эту камеру: например, почему нужен выезд?"><button class="btn ghost" type="submit">Спросить</button></form>
       <p class="answer" id="ask-a" hidden></p>` : ""}
     ${v ? "" : `<div class="chooser" id="chooser" hidden><p>Что не так на кадре?</p><div class="chips">${REPORTABLE.map(t=>`<button class="chip" data-type="${t}">${TYPE_RU[t]}</button>`).join("")}</div></div>`}
@@ -362,11 +366,13 @@ function renderDetail(){
     btn.disabled=false; });
 }
 const actHtml = (cmd, how, what) => `<div class="act"><div class="how">${esc(how)}</div><div class="what">${esc(what)}</div>${cmd?`<div class="cmd">ONVIF: ${esc(cmd)}</div>`:""}</div>`;
-const ticketRows = t => [["Номер",t.number],["Создана",when(t.created_at)],["Объект",t.object],["Камера",t.camera_id],["Неисправность",t.fault],
-  ["Работы",t.work],["Способ",t.method],["ONVIF",t.onvif],["Приоритет",t.priority],["Основание",t.basis]].filter(r=>r[1]);
-const ticketHtml = t => `<div class="ticket"><h4>Заявка подрядчику</h4><dl>${ticketRows(t).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+const ticketRows = t => [["Номер",t.number],["Создана",when(t.created_at)],["Камера",t.camera_id],["Объект",t.object],["Адрес",t.address],
+  ["Неисправность",t.fault],["Основание",t.evidence],["Работы",t.work],["Кому",t.recipient ? t.recipient + (t.fallback ? `; не поможет — ${t.fallback}` : "") : null],
+  ["Способ",t.method],["ONVIF",t.onvif],["Приоритет",t.priority],["Решение",t.basis],
+  ["Отправлено", t.sent_at ? `${when(t.sent_at)}, ${t.channel}` : null]].filter(r=>r[1]);
+const ticketHtml = t => `<div class="ticket"><h4>Заявка</h4><dl>${ticketRows(t).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
   <div class="btns" style="margin-top:12px"><button class="btn ghost" id="copy">Скопировать текст</button></div>
-  <p class="note">Поля будут приведены к форме из приложения к контракту на обслуживание.</p></div>`;
+  <p class="note">Отправка сейчас — файл в папке outbox; почта или API получателя подключаются заменой одной функции. Поля приведём к форме из приложения к контракту.</p></div>`;
 const ticketText = t => ticketRows(t).map(([k,v])=>`${k}: ${v}`).join("\n");
 
 async function decide(verdict, defect_type=null){
@@ -374,7 +380,7 @@ async function decide(verdict, defect_type=null){
   const r = await fetch(`/api/camera/${encodeURIComponent(id)}/verdict`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({verdict, defect_type})});
   if(!r.ok){ toast("Не удалось сохранить решение: ошибка сервера " + r.status); return; }
   const rec = await r.json(); const c = S.cams.find(x=>x.camera_id===id); c.verdict = verdict==="reset" ? null : rec;
-  toast(rec?.ticket ? `Заявка ${rec.ticket.number} создана` : verdict==="reject" ? "Отмечено как норма: камера больше не попадёт в очередь" : "Решение отменено");
+  toast(rec?.ticket ? `Заявка ${rec.ticket.number} отправлена: ${rec.ticket.recipient}` : verdict==="reject" ? "Отмечено как норма: камера больше не попадёт в очередь" : "Решение отменено, заявка отозвана");
   S.sel[S.view]=id; renderHead(); renderList(); S.sel[S.view]=id; renderDetail();
 }
 
@@ -395,9 +401,9 @@ function renderOpen(){
   const c=(S.open.cams||[]).find(x=>x.id===S.sel.open);
   if(!c){ $("#detail").innerHTML=`<p class="empty">${S.open.cams ? "Выберите камеру слева." : "Загружаю…"}</p>`; return; }
   const r=S.open.checks[c.id], busy=S.open.busy.has(c.id), status=r?.status;
-  const reason = busy ? "проверяю моделью…" : r ? (r.defect ? TYPE_RU[r.defect].toLowerCase() : "проблем не найдено") : "ещё не проверена";
+  const reason = busy ? "проверяю моделью…" : r ? (r.defect ? lc(TYPE_RU[r.defect]) : "проблем не найдено") : "ещё не проверена";
   const text = !r ? "Свежий кадр открытой дорожной камеры. Его проверяет та же модель, что и архив «Безопасного города», — на чужих камерах она раньше не была."
-    : r.defect ? `Модель видит: ${TYPE_RU[r.defect].toLowerCase()}, сила ${r.severity} из 5, уверенность ${Math.round(r.confidence*100)}%. Проверено ${when(r.checked_at)}.`
+    : r.defect ? `Модель видит: ${lc(TYPE_RU[r.defect])}, сила ${r.severity} из 5, уверенность ${Math.round(r.confidence*100)}%. Проверено ${when(r.checked_at)}.`
     : `Модель проблем не нашла (уверенность в норме ${Math.round(r.confidence*100)}%). Проверено ${when(r.checked_at)}.`;
   $("#detail").innerHTML = `
     <div class="dhead"><h1>${esc(c.id)}</h1><p>${esc(c.name)}, Финляндия, ${c.lat.toFixed(2)}° с. ш., ${c.lon.toFixed(2)}° в. д.</p></div>
@@ -411,6 +417,7 @@ function renderOpen(){
 }
 
 // ---------- живая камера ----------
+const CONFIRM_MS = 10000;   // столько отклонение должно держаться, чтобы стать тревогой
 const LV = {stream:null, ref:null, refImg:null, beforeImg:null, afterImg:null, step:"ref", status:null, reason:"", pending:null, streak:0, ticket:null, result:null, timer:null, raf:null};
 const G = {w:320, h:180};
 const work = document.createElement("canvas"); work.width=G.w; work.height=G.h;
@@ -446,9 +453,10 @@ function judge(g, sh){
   else r={status:"green", reason:"совпадает с эталоном"};
   return {...r, lost, bright};
 }
-function drawLive(res){
+function drawLive(res, hot){
+  // hot — отклонение подтверждено (держится 10 с): участки красные; пока проверяем — только жёлтая обводка
   const cv=$("#lv-canvas"), c=cv.getContext("2d"); c.drawImage($("#lv-video"),0,0,cv.width,cv.height);
-  if(res?.lost){ const cw=cv.width/8, ch=cv.height/8; c.fillStyle="rgba(255,95,87,.22)"; c.strokeStyle="rgba(255,95,87,.85)"; c.lineWidth=2;
+  if(res?.lost){ const cw=cv.width/8, ch=cv.height/8; c.fillStyle=hot?"rgba(255,95,87,.22)":"rgba(0,0,0,0)"; c.strokeStyle=hot?"rgba(255,95,87,.85)":"rgba(254,188,46,.8)"; c.lineWidth=2;
     res.lost.forEach(i=>{ const x=(i%8)*cw, y=Math.floor(i/8)*ch; c.fillRect(x,y,cw,ch); c.strokeRect(x+1,y+1,cw-2,ch-2); }); }
 }
 const snapshot = () => $("#lv-canvas").toDataURL("image/jpeg", .8);
@@ -456,21 +464,26 @@ function tick(){
   if($("#lv-video").readyState<2) return;
   const g=grayOf(), sh=cells(g);
   LV.shAvg = LV.shAvg ? LV.shAvg.map((v,i)=>.5*v+.5*sh[i]) : sh;      // сглаживание по последним кадрам
-  const res=judge(g, LV.shAvg); drawLive(res); LV.last=res;
-  if(!LV.ref) return;
-  if(res.status===LV.status){ LV.pending=null; LV.streak=0; LV.reason=res.reason; }
-  else if(res.status===LV.pending){ if(++LV.streak>=3){ LV.status=res.status; LV.reason=res.reason; LV.pending=null; LV.streak=0;
-      if(LV.step==="watch" && LV.status!=="green"){ LV.beforeImg=snapshot(); toast("Камера перестала видеть как в эталоне"); } renderLive(); } }
-  else { LV.pending=res.status; LV.streak=1; }
-  $("#lv-status").textContent=STATUS_RU[LV.status]||"Нет эталона"; $("#lv-reason").textContent=LV.reason;
-  $("#lv-frame").style.setProperty("--st", ST[LV.status]||"var(--none)");
+  const res=judge(g, LV.shAvg); LV.last=res;
+  if(!LV.ref){ drawLive(res, false); return; }
+  // тревога — только если отклонение держится CONFIRM_MS; возврат к норме — после 3 спокойных проверок (~1 с)
+  const now=Date.now(), was=LV.status;
+  if(res.status==="green"){ LV.ok=(LV.ok||0)+1; if(LV.ok>=3){ LV.since=0; LV.status="green"; LV.reason=res.reason; } }
+  else { LV.ok=0; LV.since=LV.since||now;
+    if(LV.status!=="green" || now-LV.since>=CONFIRM_MS){ LV.status=res.status; LV.reason=res.reason; } }
+  if(was!==LV.status){ if(LV.step==="watch" && was==="green"){ LV.beforeImg=snapshot(); toast("Отклонение держится 10 секунд: камера не видит как в эталоне"); } renderLive(); }
+  const wait = LV.status==="green" && LV.since && res.status!=="green";
+  drawLive(res, LV.status!=="green");
+  $("#lv-status").textContent = wait ? "Проверяю" : STATUS_RU[LV.status]||"Нет эталона";
+  $("#lv-reason").textContent = wait ? `${res.reason} — держится ${Math.floor((now-LV.since)/1000)} из ${CONFIRM_MS/1000} с; если пройдёт раньше, это временное явление` : LV.reason;
+  $("#lv-frame").style.setProperty("--st", wait ? "var(--yellow)" : ST[LV.status]||"var(--none)");
 }
 async function setRef(){
   $("#lv-btns").innerHTML=`<button class="btn ghost" disabled>Запоминаю эталон…</button>`;
   const gs=[], ss=[]; for(let k=0;k<6;k++){ const g=grayOf(); gs.push(g); ss.push(cells(g)); await new Promise(r=>setTimeout(r,120)); }
   const g=gs[0].map((_,i)=>gs.reduce((a,x)=>a+x[i],0)/gs.length), sh=ss[0].map((_,i)=>ss.reduce((a,x)=>a+x[i],0)/ss.length);
   LV.ref={g, sh, bright:mean(g), glare:brightShare(g)}; LV.shAvg=null; LV.still=0; LV.refImg=snapshot();
-  Object.assign(LV,{status:"green", reason:"совпадает с эталоном", step:"watch", ticket:null, result:null, beforeImg:null, afterImg:null}); toast("Эталон запомнен"); renderLive(); }
+  Object.assign(LV,{status:"green", reason:"совпадает с эталоном", since:0, ok:0, step:"watch", ticket:null, result:null, beforeImg:null, afterImg:null}); toast("Эталон запомнен"); renderLive(); }
 function renderLive(){
   const order=["ref","ticket","report","accept"], cur={ref:"ref",watch:"ticket",ticket:"report",report:"accept",done:"accept"}[LV.step];
   document.querySelectorAll("#lv-steps li").forEach(li=>{ const i=order.indexOf(li.dataset.step), j=order.indexOf(cur);

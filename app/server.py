@@ -31,14 +31,10 @@ STATIC = Path(__file__).resolve().parent / "static"
 VERDICTS = DATA / "verdicts.json"
 KGD = dt.timezone(dt.timedelta(hours=2))
 
-# названия дефектов для людей (как в словаре README)
-TYPE_RU = {
-    "no_signal": "нет изображения", "frozen": "изображение зависло", "too_dark": "слишком темно",
-    "overexposed": "засветка", "blur": "расфокус", "dirt": "загрязнение объектива",
-    "droplets_frost": "капли / иней / запотевание", "low_res_stream": "поток низкого качества",
-    "ir_stuck": "днём включён ночной режим", "branches": "ветки в кадре", "shift": "сдвиг ракурса", "stripes": "полосы-помехи",
-    "check": "подозрительный кадр",
-}
+# названия неисправностей — из того же словаря, что и находки (как их назовёт эксплуатация)
+TYPE_RU = {k: v[0] for k, v in DEFECTS.items()}
+OUTBOX = DATA / "outbox"
+CHANNEL = "папка outbox (заглушка: на её месте почта или API получателя)"
 
 app = FastAPI(title="vidit")
 
@@ -60,24 +56,48 @@ def save_verdicts(v):
 
 
 def make_ticket(cam, number):
-    """Черновик заявки подрядчику. Поля — пока наши; заменим на форму из приложения к контракту."""
+    """Заявка: что сломалось, на чём основан вывод, что сделать и кому. Поля приведём к форме из приложения к контракту."""
     main = cam["defects"][0] if cam["defects"] else None
     remote = bool(main and main["remote_fixable"])
     high = any(d["severity"] >= 4 for d in cam["defects"])
+    obj, _, num = cam["camera_id"].partition("#")
+    unknown = cam.get("status") == "unknown"
     return {
         "number": f"VID-{dt.date.today():%Y%m%d}-{number:04d}",
         "created_at": now(),
-        "object": cam.get("group"),
         "camera_id": cam["camera_id"],
-        "fault": "; ".join(TYPE_RU.get(d["type"], d["type"]) for d in cam["defects"])
-                 or ("нет данных с камеры" if cam.get("status") == "unknown" else "не указано"),
-        "work": main["action"] if main else ("проверить канал связи и питание камеры" if cam.get("status") == "unknown" else "осмотр"),
-        "method": "удалённо, без выезда" if remote else "выезд бригады",
+        "object": f"{obj}, камера № {num}" if num else cam.get("group"),
+        "address": "в выгрузке нет — подставляется из реестра камер «Безопасного города»",
+        "fault": "; ".join(d.get("fault") or TYPE_RU.get(d["type"], d["type"]) for d in cam["defects"])
+                 or ("нет данных с камеры" if unknown else "не указано"),
+        "evidence": "; ".join(d["evidence"] for d in cam["defects"] if d.get("evidence"))
+                    or (cam.get("note") or "кадр-доказательство приложен"),
+        "work": main["action"] if main else ("проверить канал связи и питание камеры" if unknown else "осмотр"),
+        "recipient": (main or {}).get("recipient") or DEFECTS["no_signal"][4],
+        "fallback": (main or {}).get("fallback"),
+        "method": "удалённо, без выезда" if remote else "выезд",
         "onvif": main.get("onvif") if remote else None,
         "priority": "высокий" if high else "обычный",
-        "evidence": cam["evidence_frame"],
+        "frame": cam["evidence_frame"],
         "basis": "автоматическая проверка vidit, подтверждено оператором",
     }
+
+
+def send_ticket(t):
+    """«Отправка» заявки получателю. Сейчас — файл в outbox/<получатель>/; почта или API получателя — заменой этой функции."""
+    folder = OUTBOX / re.sub(r"[^\w-]+", "_", t["recipient"]).strip("_")
+    folder.mkdir(parents=True, exist_ok=True)
+    t["sent_at"], t["channel"] = now(), CHANNEL
+    (folder / f"{t['number']}.json").write_text(json.dumps(t, ensure_ascii=False, indent=1), encoding="utf-8")
+    return t
+
+
+def recall_ticket(t):
+    """Отмена решения: заявку отзываем — переносим в outbox/_отозвано/, ничего не удаляя."""
+    for f in OUTBOX.glob(f"*/{t['number']}.json"):
+        dst = OUTBOX / "_отозвано"
+        dst.mkdir(parents=True, exist_ok=True)
+        f.rename(dst / f.name)
 
 
 FEEDBACK = DATA / "operator_feedback.csv"
@@ -114,7 +134,7 @@ def cameras():
         c["verdict"] = v.get(c["camera_id"])
         h = helper.get(c["camera_id"])
         # текст помощника показываем, только если он писался для тех же находок (после пересборки мог устареть)
-        if h and h.get("status") == c["status"] and h.get("defects") == [d["type"] for d in c["defects"]]:
+        if h and h.get("text") and h.get("status") == c["status"] and h.get("defects") == [d["type"] for d in c["defects"]]:
             c["assistant"] = h["text"]
             c["assistant_model"] = h["model"]
     return out
@@ -181,21 +201,26 @@ def set_verdict(camera_id: str, body: Verdict):
         raise HTTPException(400, f"неизвестный тип дефекта: {body.defect_type}")
     v = load_verdicts()
     drop_feedback(camera_id)                         # новое решение заменяет прежнее
+    if v.get(camera_id, {}).get("ticket"):
+        recall_ticket(v[camera_id]["ticket"])       # прежнее решение с заявкой — заявку отзываем
     if body.verdict == "reset":
         v.pop(camera_id, None)
     else:
         rec = {"verdict": body.verdict, "note": body.note, "at": now()}
         number = sum(1 for x in v.values() if x.get("ticket")) + 1
         if body.verdict == "confirm":
-            rec["ticket"] = make_ticket(cams[camera_id], number)
+            rec["ticket"] = send_ticket(make_ticket(cams[camera_id], number))
         elif body.verdict == "report":
             # оператор сам указал причину: система её пропустила или назвала неверно
-            action, remote, onvif = DEFECTS[body.defect_type]
-            cam = dict(cams[camera_id], defects=[{"type": body.defect_type, "severity": 3, "action": action,
-                                                  "remote_fixable": remote, "onvif": onvif}])
+            fault, action, remote, onvif, to = DEFECTS[body.defect_type]
+            cam = dict(cams[camera_id], defects=[{"type": body.defect_type, "fault": fault, "severity": 3, "action": action,
+                                                  "remote_fixable": remote, "onvif": onvif, "recipient": to,
+                                                  "fallback": DEFECTS["dirt"][4] if remote else None,
+                                                  "evidence": "оператор увидел на кадре"}])
             rec["defect_type"] = body.defect_type
-            rec["ticket"] = make_ticket(cam, number)
-            rec["ticket"]["basis"] = "отмечено оператором вручную"
+            t = make_ticket(cam, number)
+            t["basis"] = "отмечено оператором вручную"
+            rec["ticket"] = send_ticket(t)
             append_feedback(camera_id, f"defect:{body.defect_type}")
         else:
             append_feedback(camera_id, "normal")

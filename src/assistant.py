@@ -12,7 +12,9 @@ findings.json и прямо запрещаем выдумывать адреса
 """
 import argparse
 import json
+import re
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -31,7 +33,7 @@ SOURCE_RU = {"model": "модель по кадру", "model+crisp": "модел
 SYSTEM = ("Ты — помощник оператора ситуационного центра «Безопасный город». Объясняешь, почему камера попала "
           "в очередь проверки. Пиши по-русски, простыми словами, 2–3 коротких предложения, без списков и заголовков. "
           "Используй ТОЛЬКО факты из запроса. Не придумывай адрес, модель камеры, подрядчика, сроки, нормативы и цифры, "
-          "которых нет в запросе. Если уверенность ниже 90%, прямо скажи, что оператору стоит посмотреть кадр самому. "
+          "которых нет в запросе. Не предполагай и не советуй «проверить самостоятельно»: называй неисправность, основание и действие. "
           "Решение принимает оператор — не пиши, что заявка уже отправлена.")
 
 
@@ -43,19 +45,15 @@ def facts(c):
     if c.get("note"):
         lines.append(f"Примечание: {c['note']}")
     for d in c["defects"]:
-        s = (f"Найдено: {TYPE_RU.get(d['type'], d['type'])}; сила {d['severity']} из 5; уверенность {round(d['confidence'] * 100)}%; "
-             f"кто нашёл: {SOURCE_RU.get(d['source'], d['source'])}; действие: {d['action']}; "
-             + ("" if d["type"] == "check" else  # «проверить глазами» — не повод сразу ехать
-                f"{'можно попробовать удалённо, команда ' + d['onvif'] if d['remote_fixable'] and d.get('onvif') else 'нужен выезд или осмотр'}"))
-        s = s.rstrip("; ")
-        if d.get("reasons"):
-            s += f"; признаки: {', '.join(d['reasons'])}"
+        s = (f"Неисправность: {d.get('fault') or TYPE_RU.get(d['type'], d['type'])}; основание: {d.get('evidence') or 'кадр'}; "
+             f"уверенность {round(d['confidence'] * 100)}%; что сделать: {d['action']}; кому: {d.get('recipient') or 'не указано'}"
+             + (f"; если не поможет — {d['fallback']}" if d.get("fallback") else "")
+             + (f"; удалённая команда ONVIF: {d['onvif']}" if d["remote_fixable"] and d.get("onvif") else ""))
         lines.append(s)
     return "\n".join(lines)
 
 
-TASK = ("\n\nНапиши ровно три коротких предложения: 1) что не так на кадре и насколько уверена система; "
-        "2) что оператору проверить глазами на кадре; 3) что сделать — действие из фактов и нужен ли выезд. "
+TASK = ("\n\nНапиши два коротких предложения: 1) неисправность и на чём основан вывод; 2) что сделать и кому. "
         "Не повторяй номер камеры, дату и время — они уже на экране.")
 
 
@@ -72,13 +70,29 @@ def pick_model(want="auto", timeout=5):
     return ([m for m in have if m.startswith("gemma")] or [m for m in have if m.startswith("qwen")] or have)[0]
 
 
+def _generate(payload, timeout):
+    req = urllib.request.Request(f"{OLLAMA}/api/generate", data=json.dumps(payload).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
 def ask(model, prompt, timeout=120):
     # keep_alive: модель остаётся в памяти 30 минут, чтобы живые вопросы на демо не ждали загрузки
-    body = json.dumps({"model": model, "system": SYSTEM, "prompt": prompt, "stream": False, "keep_alive": "30m",
-                       "options": {"temperature": 0.2, "num_predict": 300}}).encode()
-    req = urllib.request.Request(f"{OLLAMA}/api/generate", data=body, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read())["response"].strip()
+    # think=False: модели с режимом рассуждений (gemma4 и др.) иначе тратят весь лимит на «мысли» и отвечают пустотой
+    payload = {"model": model, "system": SYSTEM, "prompt": prompt, "stream": False, "keep_alive": "30m", "think": False,
+               "options": {"temperature": 0.2, "num_predict": 400}}
+    try:
+        r = _generate(payload, timeout)
+    except urllib.error.HTTPError as e:
+        if e.code != 400:
+            raise
+        payload.pop("think")          # модель без режима рассуждений не принимает этот параметр
+        r = _generate(payload, timeout)
+    text = re.sub(r"<think>.*?</think>", "", r.get("response", ""), flags=re.S).strip()
+    if not text:
+        raise RuntimeError("модель вернула пустой ответ" + (" (ушла в рассуждения)" if r.get("thinking") else ""))
+    return text
 
 
 def main():

@@ -30,6 +30,7 @@ DEFECTS = {
     "shift": None,                   # ракурс ушёл от эталона
     "stripes": None,                 # горизонтальные полосы-помехи (питание / наводки), чаще ночью
     "branches": None,                # ветки и листва прямо перед объективом
+    "cobweb": None,                  # паутина на куполе: по словам эксплуатации — самая частая жалоба
 }
 
 # каким типом дефекта из README считается каждая синтетическая порча (правильный ответ для проверки)
@@ -37,7 +38,7 @@ LABEL = {
     "blur": "blur", "dirt": "dirt", "frost": "droplets_frost", "fog": "droplets_frost",
     "spatter": "droplets_frost", "overexposed": "overexposed",
     "low_res_stream": "low_res_stream", "too_dark": "too_dark", "shift": "shift",
-    "stripes": "stripes", "branches": "branches",
+    "stripes": "stripes", "branches": "branches", "cobweb": "cobweb",
 }
 
 
@@ -140,6 +141,65 @@ def _branches(img, severity, rng):
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
+def _web_line(mask, a, b, sag, thick, rng, value=1.0):
+    """Нить от a до b: провисает (sag — доля длины) и чуть дрожит, как настоящая, а не по линейке."""
+    t = np.linspace(0, 1, 12)[:, None]
+    p = np.array(a) * (1 - t) + np.array(b) * t
+    d = np.array(b) - np.array(a)
+    nrm = np.array([-d[1], d[0]]) / (np.hypot(*d) + 1e-6)
+    p = p + nrm * (sag * np.hypot(*d) * 4 * t * (1 - t)) + rng.normal(0, 1.2, p.shape)
+    cv2.polylines(mask, [p.astype(np.int32)], False, value, thick, cv2.LINE_AA)
+
+
+def _cobweb(img, severity, rng):
+    """Паутина перед объективом. Нити расходятся от точки крепления (у края или в углу купола), между ними —
+    провисающая рваная спираль, в центре — белёсый сгусток. Нити у самого стекла, поэтому не в фокусе.
+    Ночью ИК-подсветка отражается от нитей, и они светятся с ореолом; днём — светлые серебристые линии.
+    Сила: 1 — пара отдельных нитей через кадр, 2 — небольшая паутина у края, 5 — паутина почти на весь кадр."""
+    h, w = img.shape[:2]
+    k = w / 960
+    mask = np.zeros((h, w), np.float32)
+    thick = max(1, int(round(rng.uniform(1.5, 3.0) * k)))
+    for _ in range(int(rng.integers(1, 4)) if severity == 1 else int(rng.integers(0, 3))):
+        # отдельные нити через весь кадр (паук спускается, нить колышется на ветру)
+        _web_line(mask, (rng.uniform(0, w), rng.uniform(-0.1, 0.3) * h), (rng.uniform(0, w), rng.uniform(0.7, 1.1) * h),
+                  rng.uniform(-0.05, 0.05), thick, rng)
+    haze = None
+    if severity >= 2:
+        cx, cy = [(0, 0), (w, 0), (0, h), (w, h), (rng.uniform(0.2, 0.8) * w, 0)][int(rng.integers(5))]
+        cx, cy = cx + rng.normal(0, 0.1 * w), cy + rng.normal(0, 0.1 * h)
+        R = [0, 0.35, 0.55, 0.8, 1.1][severity - 1] * max(w, h) * rng.uniform(0.85, 1.15)
+        angles = np.sort(rng.uniform(0, 2 * np.pi, int(rng.integers(9, 16))))
+        lens = R * rng.uniform(0.6, 1.1, len(angles))
+        ends = [(cx + r * np.cos(a), cy + r * np.sin(a)) for a, r in zip(angles, lens)]
+        for e in ends:                                               # радиальные нити
+            _web_line(mask, (cx, cy), e, rng.uniform(-0.03, 0.03), thick, rng)
+        step = rng.uniform(22, 45) * k                               # спираль: провисающие отрезки между нитями, часть порвана
+        for ring in range(1, int(R / step)):
+            pts = [(cx + min(ring * step * rng.uniform(0.92, 1.08), L) * np.cos(a),
+                    cy + min(ring * step * rng.uniform(0.92, 1.08), L) * np.sin(a)) for a, L in zip(angles, lens)]
+            for q in range(len(pts)):
+                if rng.random() < 0.75:
+                    _web_line(mask, pts[q], pts[(q + 1) % len(pts)], rng.uniform(0.04, 0.15), max(1, thick - 1), rng, 0.85)
+        if severity >= 3:                                            # сгусток в центре паутины
+            yy, xx = np.mgrid[0:h, 0:w]
+            haze = np.exp(-((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * (0.3 * R) ** 2)).astype(np.float32)
+            haze *= [0, 0, 0.3, 0.5, 0.65][severity - 1]
+    sigma = rng.choice([1.2, 2.0, 3.0, 4.5]) * k                     # у стекла нить не в фокусе
+    mask = cv2.GaussianBlur(mask, (0, 0), sigma)
+    mask = np.clip(mask * (1.2 + 0.9 * sigma / k), 0, 1)             # размытая нить бледнеет — возвращаем яркость
+    night = img.mean() < 90
+    if night:                                                        # ИК: нити светятся, вокруг ореол
+        glow = cv2.GaussianBlur(mask, (0, 0), 8 * k) * 0.6
+        alpha, color = np.clip(mask * rng.uniform(0.85, 1.0) + glow, 0, 1), rng.uniform(225, 255)
+    else:
+        alpha, color = mask * rng.uniform(0.55, 0.85), rng.uniform(205, 240)
+    if haze is not None:
+        alpha = np.maximum(alpha, haze)
+    out = img.astype(np.float32) * (1 - alpha[..., None]) + color * alpha[..., None]
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
 def degrade(img, defect, severity, seed=0):
     """Наложить негеометрический дефект на img (RGB uint8, WORK_WIDTH). severity 1..5.
     Для 'shift' используйте make_pair(): сдвинутой камере нужен полный исходный кадр."""
@@ -159,6 +219,8 @@ def degrade(img, defect, severity, seed=0):
         return _stripes(img, severity, rng)
     if defect == "branches":
         return _branches(img, severity, rng)
+    if defect == "cobweb":
+        return _cobweb(img, severity, rng)
     out = np.asarray(corrupt(img, corruption_name=DEFECTS[defect], severity=severity))
     if out.shape[:2] != img.shape[:2]:                      # некоторые виды порчи меняют размер
         out = cv2.resize(out, (img.shape[1], img.shape[0]))

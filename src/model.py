@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 
 # shift сюда не входит: сдвиг по одному кадру не увидеть, он только для слоя Б (нужен эталон)
-TYPES = ["blur", "dirt", "frost", "fog", "spatter", "overexposed", "low_res_stream", "too_dark", "stripes", "branches"]
+TYPES = ["blur", "dirt", "frost", "fog", "spatter", "overexposed", "low_res_stream", "too_dark", "stripes", "branches", "cobweb"]
 METRICS = ["brightness", "contrast", "dark_share", "bright_share", "sharpness", "saturation", "magenta", "black_cols"]
 EXTRA_NORMALS = 3          # ещё кадры той же камеры как «норма» (другие моменты серии)
 TEST_SHARE = 0.25
@@ -298,55 +298,102 @@ def cmd_train(args):
     print(report)
 
 
+def pick_frames(fr, n):
+    """n кадров камеры, разнесённых по всей серии (~12 минут): ключевой + равномерно остальные.
+    Зачем: дефект камеры держится всю серию, а дождь, фары, человек или грузовик — нет."""
+    fr = fr.sort_values("mtime")
+    key = fr[fr.role == "key"].head(1)
+    if n <= 1 or len(fr) <= n:
+        return key if n <= 1 else fr
+    rest = fr[fr.role != "key"]
+    pos = np.unique(np.linspace(0, len(rest) - 1, n - 1).round().astype(int))
+    return pd.concat([key, rest.iloc[pos]])
+
+
+def aggregate(frames, threshold, need):
+    """Кадры -> одна строка на камеру. Тревога только если дефект есть минимум на need кадрах серии."""
+    rows = []
+    for cam, g in frames.groupby("camera_id"):
+        al = g[g.alarm]
+        # тип — тот, что чаще всего на тревожных кадрах (если тревог нет — на всех), при равенстве — увереннее
+        src = al if len(al) else g
+        top = src.groupby("top_defect").p_defect.agg(["size", "sum"]).sort_values(["size", "sum"]).index[-1]
+        t = pd.to_datetime(g.mtime)
+        rows.append({"camera_id": cam, "p_defect": round(float(g.p_defect.median()), 3),
+                     "alarm": bool(len(al) >= min(need, len(g))), "top_defect": top,
+                     "p_top": round(float(g[g.top_defect == top].p_top.median()), 3),
+                     "severity": int(round(src.severity.median())), "p_outdoor": round(float(g.p_outdoor.median()), 3),
+                     "n_frames": len(g), "n_alarm": len(al), "n_suspect": int((g.p_defect > 0.5).sum()),
+                     "p_defect_min": round(float(g.p_defect.min()), 3),
+                     "span_min": round((t.max() - t.min()).total_seconds() / 60, 1)})
+    return pd.DataFrame(rows)
+
+
 def cmd_predict(args):
     import torch
     with open(DATA / "model.pkl", "rb") as fh:
         m = pickle.load(fh)
     sample = pd.read_csv(DATA / f"sample_part{args.part}.csv")
-    keys = sample[sample.role == "key"].reset_index(drop=True)
+    todo = pd.concat([pick_frames(fr, args.frames) for _, fr in sample.groupby("camera_id")]).reset_index(drop=True)
+    # покадровые результаты копятся в файле: прогон можно прервать (--budget) и продолжить с того же места
+    fpath = DATA / f"model_frames_part{args.part}.csv"
+    done = set(pd.read_csv(fpath).path) if fpath.exists() else set()
+    todo = todo[~todo.path.isin(done)]
+    print(f"кадров к проверке: {len(todo)} (уже готово: {len(done)})", flush=True)
     raw = Path(args.raw_dir)
-    model, tok = load_clip()
+    t0 = time.time()
 
-    # zero-shot «улица / помещение» той же моделью CLIP, без обучения
-    prompts = ["a photo from an outdoor street security camera", "a photo from an indoor security camera"]
-    with torch.no_grad():
-        txt = model.encode_text(tok(prompts))
-    txt = (txt / txt.norm(dim=-1, keepdim=True)).numpy()
+    if len(todo):
+        model, tok = load_clip()
+        # zero-shot «улица / помещение» той же моделью CLIP, без обучения
+        prompts = ["a photo from an outdoor street security camera", "a photo from an indoor security camera"]
+        with torch.no_grad():
+            txt = model.encode_text(tok(prompts))
+        txt = (txt / txt.norm(dim=-1, keepdim=True)).numpy()
+        batch = []
 
-    rows, batch = [], []
+        def flush():
+            F = embed(model, [b[2] for b in batch])
+            C = embed(model, [b[3] for b in batch])
+            X = feature_matrix(F, C, np.array([b[1] for b in batch], np.float32))
+            Xs = m["scaler"].transform(X)
+            P = m["clf"].predict_proba(Xs)
+            S = np.clip(np.round(m["severity"].predict(Xs)), 1, 5).astype(int)
+            cls = list(m["clf"].classes_)
+            logits = 100 * F @ txt.T
+            p_out = np.exp(logits[:, 0] - logits.max(axis=1)) / np.exp(logits - logits.max(axis=1, keepdims=True)).sum(axis=1)
+            rows = []
+            for b, p, po, sv in zip(batch, P, p_out, S):
+                top = [cls[i] for i in np.argsort(-p) if cls[i] != "normal"][0]
+                pd_ = 1 - p[cls.index("normal")]
+                rows.append({"camera_id": b[0][0], "path": b[0][1], "mtime": b[0][2], "role": b[0][3],
+                             "p_defect": round(float(pd_), 3), "alarm": bool(pd_ > m["threshold"]), "top_defect": top,
+                             "p_top": round(float(p[cls.index(top)]), 3), "severity": int(sv), "p_outdoor": round(float(po), 3)})
+            pd.DataFrame(rows).to_csv(fpath, mode="a", header=not fpath.exists(), index=False)
+            batch.clear()
 
-    def flush():
-        F = embed(model, [b[2] for b in batch])
-        C = embed(model, [b[3] for b in batch])
-        X = feature_matrix(F, C, np.array([b[1] for b in batch], np.float32))
-        Xs = m["scaler"].transform(X)
-        P = m["clf"].predict_proba(Xs)
-        S = np.clip(np.round(m["severity"].predict(Xs)), 1, 5).astype(int)
-        cls = list(m["clf"].classes_)
-        logits = 100 * F @ txt.T
-        p_out = np.exp(logits[:, 0] - logits.max(axis=1)) / np.exp(logits - logits.max(axis=1, keepdims=True)).sum(axis=1)
-        for b, p, po, sv in zip(batch, P, p_out, S):
-            top = [cls[i] for i in np.argsort(-p) if cls[i] != "normal"][0]
-            rows.append({"camera_id": b[0], "p_defect": round(1 - p[cls.index("normal")], 3),
-                         "alarm": bool(1 - p[cls.index("normal")] > m["threshold"]),
-                         "top_defect": top, "p_top": round(float(p[cls.index(top)]), 3), "severity": int(sv),
-                         "p_outdoor": round(float(po), 3)})
-        batch.clear()
-
-    for _, r in keys.iterrows():
-        img = load_work(raw / r.path)
-        if img is None:
-            continue
-        batch.append((r.camera_id, *describe(center_view(img))))
-        if len(batch) >= 64:
+        n = 0
+        for _, r in todo.iterrows():
+            img = load_work(raw / r.path)
+            if img is not None:
+                batch.append(((r.camera_id, r.path, r.mtime, r.role), *describe(center_view(img))))
+            n += 1
+            if len(batch) >= 32:
+                flush()
+                print(f"  {n}/{len(todo)} кадров, {n / (time.time() - t0):.2f} кадр/с", flush=True)
+                if args.budget and time.time() - t0 > args.budget:
+                    print("остановка по --budget, запустите ещё раз — продолжит", flush=True)
+                    return
+        if batch:
             flush()
-    if batch:
-        flush()
-    out = pd.DataFrame(rows).merge(keys[["camera_id", "group"]], on="camera_id")
+        print(f"проверено {n} кадров за {time.time() - t0:.0f} с ({n / max(1e-9, time.time() - t0):.2f} кадр/с)")
+
+    frames = pd.read_csv(fpath)
+    out = aggregate(frames, m["threshold"], args.need)
+    out = out.merge(sample.drop_duplicates("camera_id")[["camera_id", "group"]], on="camera_id")
     out.to_csv(DATA / f"model_part{args.part}.csv", index=False)
-    print(f"сохранено: data/model_part{args.part}.csv, камер: {len(out)}")
-    print(f"тревог (p_defect > {m['threshold']:.2f}): {out.alarm.sum()} из {len(out)}")
-    print(out.groupby("group").alarm.agg(["sum", "count"]).to_string())
+    print(f"сохранено: data/model_part{args.part}.csv, камер: {len(out)}; тревога = дефект минимум на {args.need} кадрах серии")
+    print(f"тревог: {out.alarm.sum()} из {len(out)}")
     print(out[out.camera_id.isin(KNOWN_BAD)].sort_values("p_defect", ascending=False).to_string(index=False))
 
 
@@ -370,5 +417,8 @@ if __name__ == "__main__":
     c = sub.add_parser("predict")
     c.add_argument("raw_dir")
     c.add_argument("--part", type=int, required=True)
+    c.add_argument("--frames", type=int, default=5, help="кадров на камеру, разнесённых по серии")
+    c.add_argument("--need", type=int, default=4, help="тревога, только если дефект минимум на стольких кадрах")
+    c.add_argument("--budget", type=int, default=0, help="остановиться через N секунд (потом продолжить)")
     args = ap.parse_args()
     {"features": cmd_features, "hard-normals": cmd_hard_normals, "train": cmd_train, "predict": cmd_predict}[args.cmd](args)
