@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 
 # shift сюда не входит: сдвиг по одному кадру не увидеть, он только для слоя Б (нужен эталон)
-TYPES = ["blur", "dirt", "frost", "fog", "spatter", "overexposed", "low_res_stream", "too_dark"]
+TYPES = ["blur", "dirt", "frost", "fog", "spatter", "overexposed", "low_res_stream", "too_dark", "stripes", "branches"]
 METRICS = ["brightness", "contrast", "dark_share", "bright_share", "sharpness", "saturation", "magenta", "black_cols"]
 EXTRA_NORMALS = 3          # ещё кадры той же камеры как «норма» (другие моменты серии)
 TEST_SHARE = 0.25
@@ -46,7 +46,7 @@ TRAIN_LEVELS = 2           # сколько случайных уровней с
 KNOWN_BAD = {
     "SKYANTARNIY#308", "SKYANTARNIY#143", "POBEDI32#82", "MAMONOVO#6", "MAMONOVO#9", "MAMONOVO#12",
     "KALININGRADSKAY#3", "MAMONOVO#7", "POBEDI32#37", "PARADN2#37", "ZELENOGRADSK#109",
-    "SKYANTARNIY#13", "SKYANTARNIY#211", "SKYANTARNIY#27",
+    "SKYANTARNIY#13", "SKYANTARNIY#211", "SKYANTARNIY#27", "KALININGRADSKAY#13",
 }
 CLIP_MEAN = np.array([0.48145466, 0.4578275, 0.40821073], np.float32)
 CLIP_STD = np.array([0.26862954, 0.26130258, 0.27577711], np.float32)
@@ -85,19 +85,20 @@ def describe(img):
 
 def make_samples(task):
     """Одна чистая камера -> примеры: норма (несколько кадров) + каждый дефект на нескольких уровнях."""
-    cam, split, key_path, extra_paths, seed = task
+    cam, split, key_path, extra_paths, seed, types, with_normals = task
     rng = np.random.default_rng(seed)
     out = []
     rgb = load_work(key_path)
     if rgb is None:
         return out
     ref = center_view(rgb)                      # тот же вид, что у эталонов в synth.make_pair
-    out.append((cam, split, "normal", "normal", 0, *describe(ref)))
-    for p in extra_paths:
+    if with_normals:
+        out.append((cam, split, "normal", "normal", 0, *describe(ref)))
+    for p in (extra_paths if with_normals else []):
         x = load_work(p)
         if x is not None:
             out.append((cam, split, "normal", "normal", 0, *describe(center_view(x))))
-    for t in TYPES:
+    for t in types:
         levels = [1, 2, 3, 4, 5] if split == "test" else rng.choice(5, TRAIN_LEVELS, replace=False) + 1
         for s in levels:
             bad = degrade(ref, t, int(s), seed=int(seed * 10 + s))
@@ -140,15 +141,17 @@ def cmd_features(args):
     sample = pd.read_csv(DATA / f"sample_part{args.part}.csv")
     cams = clean_cameras(args.part)
     raw = Path(args.raw_dir)
+    types = args.types.split(",") if args.types else TYPES
     tasks = []
     for i, cam in enumerate(cams):
         fr = sample[sample.camera_id == cam].sort_values("idx")
         key = fr.loc[fr.role == "key", "path"].iloc[0]
         others = fr.loc[fr.role != "key", "path"].tolist()
         pick = [others[j] for j in np.linspace(0, len(others) - 1, EXTRA_NORMALS).astype(int)] if others else []
-        tasks.append((cam, split_of(cam), str(raw / key), [str(raw / p) for p in pick], i))
+        tasks.append((cam, split_of(cam), str(raw / key), [str(raw / p) for p in pick], i, types, not args.tag))
 
-    chunk_dir = DATA / f"model_chunks_part{args.part}"
+    tag = f"_{args.tag}" if args.tag else ""
+    chunk_dir = DATA / f"model_chunks_part{args.part}{tag}"
     chunk_dir.mkdir(exist_ok=True)
     step = args.workers * 2
     todo = [c for c in range(0, len(tasks), step) if not (chunk_dir / f"{c:05d}.npz").exists()]
@@ -174,11 +177,11 @@ def cmd_features(args):
     # все куски готовы -> склеиваем в один файл признаков
     parts = sorted(chunk_dir.glob("*.npz"))
     arrs = [np.load(f) for f in parts]
-    np.savez_compressed(DATA / f"model_feats_part{args.part}.npz",
+    np.savez_compressed(DATA / f"model_feats_part{args.part}{tag}.npz",
                         **{k: np.concatenate([a[k] for a in arrs]) for k in ("full", "crop", "metrics")})
     pd.concat([pd.read_csv(f.with_suffix(".csv")) for f in parts]).to_csv(
-        DATA / f"model_meta_part{args.part}.csv", index=False)
-    print("сохранено:", DATA / f"model_feats_part{args.part}.npz")
+        DATA / f"model_meta_part{args.part}{tag}.csv", index=False)
+    print("сохранено:", DATA / f"model_feats_part{args.part}{tag}.npz")
 
 
 def cmd_hard_normals(args):
@@ -220,14 +223,21 @@ def cmd_train(args):
     from sklearn.linear_model import LogisticRegression
     from sklearn.preprocessing import StandardScaler
 
-    f = np.load(DATA / f"model_feats_part{args.part}.npz")
-    meta = pd.read_csv(DATA / f"model_meta_part{args.part}.csv")
-    X = feature_matrix(f["full"], f["crop"], f["metrics"])
+    # основной набор + дополнительные наборы новых дефектов (model_feats_part4_<tag>.npz) + трудные нормы
+    files = [(DATA / f"model_feats_part{args.part}.npz", DATA / f"model_meta_part{args.part}.csv")]
+    for extra in sorted(DATA.glob(f"model_feats_part{args.part}_*.npz")):
+        files.append((extra, DATA / extra.name.replace("model_feats", "model_meta").replace(".npz", ".csv")))
     hard = DATA / f"model_hard_part{args.part}.npz"
-    if hard.exists():                                   # трудные нормы — в те же train/test по камерам
-        h = np.load(hard)
-        X = np.vstack([X, feature_matrix(h["full"], h["crop"], h["metrics"])])
-        meta = pd.concat([meta, pd.read_csv(hard.with_suffix(".csv"))], ignore_index=True)
+    if hard.exists():
+        files.append((hard, hard.with_suffix(".csv")))
+    Xs, metas = [], []
+    for fx, fm in files:
+        f = np.load(fx)
+        Xs.append(feature_matrix(f["full"], f["crop"], f["metrics"]))
+        metas.append(pd.read_csv(fm))
+    X, meta = np.vstack(Xs), pd.concat(metas, ignore_index=True)
+    keep = ~meta.camera_id.isin(KNOWN_BAD).values          # камеры, где глазами нашли дефект, «нормой» быть не могут
+    X, meta = X[keep], meta[keep].reset_index(drop=True)
     tr = (meta.split == "train").values
     te = (meta.split == "test").values
     val = tr & meta.camera_id.map(lambda c: int(hashlib.md5((c + "val").encode()).hexdigest(), 16) % 5 == 0).values
@@ -348,6 +358,8 @@ if __name__ == "__main__":
     a.add_argument("--part", type=int, required=True)
     a.add_argument("--workers", type=int, default=3)
     a.add_argument("--budget", type=int, default=0, help="остановиться через N секунд (потом продолжить)")
+    a.add_argument("--types", default="", help="только эти дефекты через запятую (например stripes,branches)")
+    a.add_argument("--tag", default="", help="имя дополнительного набора: без нормальных кадров, файлы с суффиксом _tag")
     b = sub.add_parser("train")
     b.add_argument("--part", type=int, required=True)
     b.add_argument("--C", type=float, default=0.05, help="сила регуляризации (меньше = проще модель)")

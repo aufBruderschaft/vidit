@@ -7,3 +7,5 @@ scikit-learn
 torch
 torchvision
 open_clip_torch
+fastapi
+uvicorn

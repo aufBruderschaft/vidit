@@ -7,14 +7,18 @@
 """
 import csv
 import datetime as dt
+import gzip
 import json
+import re
 import sys
+import time
+import urllib.request
 from pathlib import Path
 from typing import Optional
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -32,7 +36,7 @@ TYPE_RU = {
     "no_signal": "нет изображения", "frozen": "изображение зависло", "too_dark": "слишком темно",
     "overexposed": "засветка", "blur": "расфокус", "dirt": "загрязнение объектива",
     "droplets_frost": "капли / иней / запотевание", "low_res_stream": "поток низкого качества",
-    "ir_stuck": "днём включён ночной режим", "branches": "ветки в кадре", "shift": "сдвиг ракурса",
+    "ir_stuck": "днём включён ночной режим", "branches": "ветки в кадре", "shift": "сдвиг ракурса", "stripes": "полосы-помехи",
     "check": "подозрительный кадр",
 }
 
@@ -104,8 +108,15 @@ def drop_feedback(camera_id):
 def cameras():
     v = load_verdicts()
     out = load_findings()
+    ap = DATA / "assistant.json"
+    helper = json.loads(ap.read_text(encoding="utf-8")) if ap.exists() else {}
     for c in out:
         c["verdict"] = v.get(c["camera_id"])
+        h = helper.get(c["camera_id"])
+        # текст помощника показываем, только если он писался для тех же находок (после пересборки мог устареть)
+        if h and h.get("status") == c["status"] and h.get("defects") == [d["type"] for d in c["defects"]]:
+            c["assistant"] = h["text"]
+            c["assistant_model"] = h["model"]
     return out
 
 
@@ -147,6 +158,70 @@ def set_verdict(camera_id: str, body: Verdict):
         v[camera_id] = rec
     save_verdicts(v)
     return v.get(camera_id)
+
+
+# ---------------- Открытые камеры: дорожные камеры Финляндии (Fintraffic / digitraffic.fi) ----------------
+# Открытые данные, лицензия CC 4.0 BY: можно использовать с указанием источника. Картинки обновляются ~раз в 10 минут.
+# Берём только с этого сервера и только по id вида C0123456 — никаких произвольных адресов.
+DT_HEADERS = {"Digitraffic-User": "vidit/kantcode-hackathon", "Accept": "application/json", "Accept-Encoding": "gzip"}
+PRESET = re.compile(r"^C\d{7}$")
+_open = {"cams": None, "checks": {}}
+
+
+def _get(url, timeout=10):
+    req = urllib.request.Request(url, headers=DT_HEADERS)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        data = r.read()
+        return gzip.decompress(data) if r.headers.get("Content-Encoding") == "gzip" else data
+
+
+@app.get("/api/open/cameras")
+def open_cameras(n: int = 36):
+    """Список открытых камер: по одному ракурсу с каждой N-й станции, чтобы покрыть всю страну."""
+    if _open["cams"] is None:
+        try:
+            st = json.loads(_get("https://tie.digitraffic.fi/api/weathercam/v1/stations"))["features"]
+        except Exception as e:  # нет сети — честно говорим об этом
+            raise HTTPException(503, f"не удалось получить список камер Digitraffic: {e}")
+        cams = []
+        for f in sorted(st, key=lambda f: f["id"]):
+            pr = [x["id"] for x in f["properties"].get("presets", []) if x.get("inCollection")]
+            if f["properties"].get("collectionStatus") == "GATHERING" and pr:
+                lon, lat = f["geometry"]["coordinates"][:2]
+                cams.append({"id": pr[0], "name": f["properties"]["name"].replace("_", " "), "lat": lat, "lon": lon})
+        _open["cams"] = cams
+    cams = _open["cams"]
+    step = max(1, len(cams) // n)
+    return cams[::step][:n]
+
+
+@app.get("/api/open/image/{preset}")
+def open_image(preset: str, thumb: bool = False):
+    if not PRESET.match(preset):
+        raise HTTPException(400, "неверный id камеры")
+    try:
+        data = _get(f"https://weathercam.digitraffic.fi/{preset}.jpg" + ("?thumbnail=true" if thumb else ""))
+    except Exception as e:
+        raise HTTPException(502, f"камера не ответила: {e}")
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/open/check/{preset}")
+def open_check(preset: str):
+    """Свежий кадр открытой камеры -> правила + модель. Результат держим 10 минут: чаще картинка и не обновляется."""
+    if not PRESET.match(preset):
+        raise HTTPException(400, "неверный id камеры")
+    hit = _open["checks"].get(preset)
+    if hit and time.time() - hit["t"] < 600:
+        return hit["r"]
+    try:
+        data = _get(f"https://weathercam.digitraffic.fi/{preset}.jpg")
+    except Exception as e:
+        raise HTTPException(502, f"камера не ответила: {e}")
+    from check import check_jpeg          # модель грузим только когда она нужна
+    r = dict(check_jpeg(data), checked_at=now())
+    _open["checks"][preset] = {"t": time.time(), "r": r}
+    return r
 
 
 app.mount("/frames", StaticFiles(directory=DATA / "frames"), name="frames")

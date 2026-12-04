@@ -43,6 +43,25 @@ def load_rgb(path):
     return cv2.cvtColor(small, cv2.COLOR_BGR2RGB), (w, h)
 
 
+def crispness(gray):
+    """Чёткость краёв, не зависящая от яркости и контраста сцены.
+    Делим кадр на 12x8 клеток; в каждой клетке с заметным контрастом считаем
+    дисперсию лапласиана / дисперсию яркости. Берём 90-й процентиль по клеткам:
+    в нормальном кадре хоть где-то есть чёткий край (рама, бордюр, машина),
+    а капли, иней, туман и грязь размывают края ВЕЗДЕ. Типично 0.3-0.7, мутный кадр < 0.15."""
+    g = cv2.GaussianBlur(gray.astype(np.float32), (3, 3), 0)
+    lap = cv2.Laplacian(g, cv2.CV_32F)
+    h, w = g.shape
+    vals = []
+    for i in range(8):
+        for j in range(12):
+            cell = (slice(i * h // 8, (i + 1) * h // 8), slice(j * w // 12, (j + 1) * w // 12))
+            sd = float(g[cell].std())
+            if sd >= 6:                                   # плоские клетки (стена, небо) не считаем
+                vals.append(float(lap[cell].var()) / sd ** 2)
+    return float(np.percentile(vals, 90)) if vals else 0.0
+
+
 def frame_metrics(rgb):
     """Все метрики одного кадра без эталона."""
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
@@ -58,6 +77,7 @@ def frame_metrics(rgb):
         "saturation": float((np.abs(r - g) + np.abs(g - b) + np.abs(r - b)).mean() / 3),
         "magenta": float(((r + b) / 2 - g).mean()),
         "black_cols": float((gray.mean(axis=0) < 8).mean()),
+        "crisp": crispness(gray),
     }
 
 

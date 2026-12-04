@@ -38,6 +38,7 @@ DEFECTS = {
     "low_res_stream": ("переключить на основной поток", True, "Media: основной профиль потока"),
     "ir_stuck": ("вернуть ИК-фильтр в режим «авто»", True, "SetImagingSettings: IrCutFilter=AUTO"),
     "branches": ("обрезать ветки", False, None),
+    "stripes": ("проверить питание, заземление и кабель камеры", False, None),
     "shift": ("вернуть ракурс / пресет", True, "PTZ GotoPreset / GotoHomePosition"),
     "check": ("посмотреть оператору: кадр подозрительный", False, None),
 }
@@ -58,6 +59,30 @@ def defect(kind, severity, confidence, source, area_pct=100.0):
     action, remote, onvif = DEFECTS[kind]
     return {"type": kind, "severity": int(severity), "area_pct": area_pct, "action": action,
             "remote_fixable": remote, "onvif": onvif, "confidence": round(float(confidence), 2), "source": source}
+
+
+# Проверка здравым смыслом для находок модели (по разбору «красных» камер части 4 глазами):
+#  - ветки и капли на стекле не бывают у камеры в помещении -> такую находку выкидываем;
+#  - если кадр резкий, это не расфокус, не грязь и не капли — модель увидела сцену (деревья, фары, мебель),
+#    поэтому такую находку оставляем только «под вопросом», а не «не видит»;
+#  - в помещении (ИК-коридоры, стеклянные двери) модель часто путает мягкую картинку с дефектом -> тоже «под вопросом».
+OUTDOOR_ONLY = {"branches", "droplets_frost"}
+BLURRY = {"blur", "dirt", "droplets_frost", "branches", "low_res_stream"}
+SHARP = 150          # дисперсия лапласиана слоя А: у всех подтверждённых «мутных» дефектов она ниже 50
+INDOOR = 0.15        # CLIP zero-shot: p_outdoor ниже — камера точно в помещении
+
+
+def sanity(found, a, m):
+    indoor = m is not None and float(m.p_outdoor) < INDOOR
+    out = []
+    for d in found:
+        if d["source"].startswith("model"):
+            if indoor and d["type"] in OUTDOOR_ONLY:
+                continue
+            if indoor or (float(a.sharpness) > SHARP and d["type"] in BLURRY):
+                d = dict(d, severity=min(d["severity"], 2), confidence=min(d["confidence"], 0.79))
+        out.append(d)
+    return out
 
 
 def camera_defects(a, m, rejected, crisp=None):
@@ -88,6 +113,7 @@ def camera_defects(a, m, rejected, crisp=None):
         d = defect("check", 2, 0.35, "rule")
         d["reasons"] = reasons
         found.append(d)
+    found = sanity(found, a, m)
     # один тип — одна запись, с максимальной уверенностью
     best = {}
     for d in found:
@@ -139,6 +165,8 @@ def main():
     la = pd.read_csv(DATA / f"layer_a_part{args.part}.csv").set_index("camera_id")
     mp = DATA / f"model_part{args.part}.csv"
     model = pd.read_csv(mp).set_index("camera_id") if mp.exists() else None
+    sp = DATA / f"stripes_part{args.part}.csv"
+    stripes = pd.read_csv(sp).set_index("camera_id") if sp.exists() else pd.DataFrame(columns=["stripes", "stripe_score"])
     fb = DATA / "operator_feedback.csv"
     rejected = set(pd.read_csv(fb).query("verdict == 'normal'").camera_id) if fb.exists() else set()
     frames = DATA / "frames"
@@ -155,6 +183,11 @@ def main():
             note = "от камеры пришёл повреждённый кадр (файл обрезан), судить о камере нельзя: проверить канал связи"
         else:
             defects = camera_defects(a, m, cam in rejected, crisp_of(a, frames / f"{safe}.jpg"))
+            if cam in stripes.index and bool(stripes.loc[cam, "stripes"]):
+                # правило src/stripes.py: периодические горизонтальные полосы на тёмном кадре
+                conf = min(0.95, 0.6 + float(stripes.loc[cam, "stripe_score"]))
+                defects = [d for d in defects if d["type"] != "check"] + [defect("stripes", 3, conf, "rule")]
+                defects.sort(key=lambda d: -d["confidence"])
             score, status = score_and_status(defects)
         if not args.no_frames and not (frames / f"{safe}.jpg").exists():
             bgr = cv2.imread(str(Path(args.raw_dir) / a.path))
