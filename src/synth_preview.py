@@ -1,8 +1,8 @@
-"""Visual check of the synthetic defects: one frame -> grid (rows = defects, cols = severity 0..5).
+"""Проверка синтетических дефектов глазами: один кадр -> сетка (строки = дефекты, столбцы = эталон и сила 1..5).
 
-Usage:
-    python src/synth_preview.py "<path to frame.jpeg>"
-Output: data/synth_preview.jpg
+Запуск:
+    python src/synth_preview.py "<путь к кадру.jpeg>"
+Результат: data/synth_preview.jpg
 """
 import argparse
 from pathlib import Path
@@ -12,11 +12,12 @@ import numpy as np
 
 from synth import DEFECTS, make_pair, resize_to_work
 
-TILE_W = 320
-LABEL_H = 22
+TILE_W = 320    # ширина одной плитки в сетке, px
+LABEL_H = 22    # высота полоски с подписью над плиткой, px
 
 
 def tile(img, text):
+    """Уменьшить кадр до ширины плитки и подписать сверху."""
     h, w = img.shape[:2]
     small = cv2.resize(img, (TILE_W, int(h * TILE_W / w)), interpolation=cv2.INTER_AREA)
     canvas = np.full((small.shape[0] + LABEL_H, TILE_W, 3), 255, np.uint8)

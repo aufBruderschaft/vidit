@@ -1,11 +1,11 @@
-"""Manifest: one row per frame file — camera, group, part, REAL capture time (mtime), size.
+"""Manifest: по одной строке на файл-кадр - камера, группа, часть, НАСТОЯЩЕЕ время съёмки (mtime), размер.
 
-The date in file names is a fake 2-hour grid made by the export; the real capture time
-is the file mtime (matches the timestamp burned into the frame). We save it here once,
-so later copies of the dataset can't lose it.
+Дата в именах файлов - фейковая сетка с шагом 2 часа, её нарисовал экспорт. Настоящее время
+съёмки — mtime файла (совпадает со временем, впечатанным в кадр). Сохраняем его здесь один раз,
+чтобы последующие копирования датасета не могли его потерять.
 
-Usage:
-    python src/manifest.py "<path to part folder>" --part 4
+Запуск:
+    python src/manifest.py "<путь к папке части>" --part 4
 """
 import argparse
 import os
@@ -14,16 +14,16 @@ from pathlib import Path
 
 import pandas as pd
 
-# Kaliningrad is UTC+2 all year (no DST) — fixed offset, same result on any machine.
+# Калининград круглый год UTC+2 (без перехода на летнее время) — фиксированный сдвиг, одинаковый результат на любом компьютере.
 KGD = timezone(timedelta(hours=2))
 IMAGE_EXT = (".jpeg", ".jpg")
 
 
 def parse_name(name):
-    """'PARADN2#11_2026_10_26_16_44_20.jpeg' -> ('PARADN2#11', 'PARADN2')."""
+    """Разбор имени: 'PARADN2#11_2026_10_26_16_44_20.jpeg' -> ('PARADN2#11', 'PARADN2')."""
     stem = name.rsplit(".", 1)[0]
     parts = stem.split("_")
-    camera_id = "_".join(parts[:-6])          # last 6 chunks = fake date grid
+    camera_id = "_".join(parts[:-6])          # последние 6 кусков — фейковая дата
     group = camera_id.split("#")[0] if "#" in camera_id else "NUM"
     return camera_id, group
 
@@ -33,7 +33,7 @@ def build_manifest(raw_dir, part):
     with os.scandir(raw_dir) as entries:
         for entry in entries:
             if not entry.name.lower().endswith(IMAGE_EXT):
-                continue                       # skip .DS_Store and other junk
+                continue                       # пропускаем .DS_Store и прочий мусор
             camera_id, group = parse_name(entry.name)
             st = entry.stat()
             rows.append({
@@ -49,8 +49,8 @@ def build_manifest(raw_dir, part):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("raw_dir", help="folder of one export part")
-    parser.add_argument("--part", type=int, required=True, help="export part number (1-6)")
+    parser.add_argument("raw_dir", help="папка одной части выгрузки")
+    parser.add_argument("--part", type=int, required=True, help="номер части выгрузки (1-6)")
     args = parser.parse_args()
 
     df = build_manifest(args.raw_dir, args.part)
