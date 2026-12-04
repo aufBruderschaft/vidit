@@ -34,26 +34,76 @@ CITY = "городская служба: обрезка деревьев"
 REMOTE = "инженер «Безопасного города», удалённо"
 OPERATOR = "оператор"
 
-# тип -> (неисправность, как её назовёт эксплуатация; действие; чинится удалённо; команда ONVIF; кому)
-DEFECTS = {
-    "no_signal": ("Нет изображения", "проверить питание и канал связи камеры", False, None, CONTRACTOR),
-    "frozen": ("Зависание видеопотока", "перезагрузить камеру; не помогло — выезд", True, "SystemReboot", REMOTE),
-    "too_dark": ("Не работает ИК-подсветка или закрыт объектив", "проверить ИК-подсветку и освещение на объекте", False, None, CONTRACTOR),
-    "overexposed": ("Засветка: сбита экспозиция или в объектив светит прожектор", "настроить экспозицию / WDR; не помогло — изменить ракурс", True,
-                    "SetImagingSettings: Exposure, WideDynamicRange", REMOTE),
-    "blur": ("Сбит фокус", "запустить автофокус; не помогло — навести фокус на месте", True, "Imaging Move: AutoFocus", REMOTE),
-    "dirt": ("Загрязнён купол или объектив", "почистить купол / объектив", False, None, CONTRACTOR),
-    "droplets_frost": ("Капли или запотевание купола", "включить обогрев / дворник; не помогло — выезд, проверить герметичность", True,
-                       "SendAuxiliaryCommand: tt:Wiper|On", REMOTE),
-    "low_res_stream": ("Камера отдаёт поток низкого качества", "переключить на основной поток", True, "Media: основной профиль потока", REMOTE),
-    "ir_stuck": ("Завис ИК-фильтр: днём включён ночной режим", "вернуть ИК-фильтр в режим «авто»; не помогло — выезд", True,
-                 "SetImagingSettings: IrCutFilter=AUTO", REMOTE),
-    "branches": ("Ветка в кадре", "обрезать ветки перед камерой", False, None, CITY),
-    "cobweb": ("Паутина перед объективом", "очистить купол от паутины", False, None, CONTRACTOR),
-    "stripes": ("Помехи в видеосигнале (полосы)", "проверить питание, заземление и кабель камеры", False, None, CONTRACTOR),
-    "shift": ("Сбит ракурс", "вернуть камеру в пресет", True, "PTZ GotoPreset / GotoHomePosition", REMOTE),
-    "check": ("Требует просмотра", "посмотреть кадр и решить, дефект это или норма", False, None, OPERATOR),
+# Неисправность, как её назовёт эксплуатация
+FAULTS = {
+    "no_signal": "Нет изображения",
+    "frozen": "Зависание видеопотока",
+    "too_dark": "Не работает ИК-подсветка или закрыт объектив",
+    "overexposed": "Засветка: сбита экспозиция или в объектив светит прожектор",
+    "blur": "Сбит фокус",
+    "dirt": "Загрязнён купол или объектив",
+    "droplets_frost": "Капли или запотевание купола",
+    "low_res_stream": "Камера отдаёт поток низкого качества",
+    "ir_stuck": "Завис ИК-фильтр: днём включён ночной режим",
+    "branches": "Ветка в кадре",
+    "cobweb": "Паутина перед объективом",
+    "stripes": "Помехи в видеосигнале (полосы)",
+    "shift": "Сбит ракурс",
+    "check": "Требует просмотра",
 }
+
+
+def step(cause, who, do, check, onvif=None):
+    """Шаг проверки: какую причину проверяем, кто делает, что делает, как система поймёт, что помогло."""
+    return {"cause": cause, "who": who, "do": do, "check": check, "onvif": onvif}
+
+
+AFTER = "кадр «после» от подрядчика: система сравнивает с порогами и эталоном, решает инженер"
+SHARP = "новый снимок через 2 мин: чёткость краёв не ниже 0,3"
+
+# Цепочка проверок: у одной картинки бывает несколько причин. Сначала то, что бесплатно и удалённо (команда камере
+# по ONVIF + новый снимок), и только если не помогло — выезд. Каждый следующий исполнитель видит, что уже пробовали.
+PLANS = {
+    "no_signal": [step("зависла камера или порт", REMOTE, "перезагрузить камеру / порт PoE", "через 3 мин от камеры снова идёт изображение", "SystemReboot"),
+                  step("нет питания или обрыв линии", CONTRACTOR, "проверить питание и канал связи на месте", AFTER)],
+    "frozen": [step("завис видеопоток", REMOTE, "перезагрузить камеру", "через 3 мин кадры снова меняются", "SystemReboot"),
+               step("неисправна камера или канал", CONTRACTOR, "проверить камеру и канал связи на месте", AFTER)],
+    "too_dark": [step("ИК-подсветка выключена в настройках", REMOTE, "включить ночной режим и ИК-подсветку",
+                      "новый снимок: средняя яркость выше 40 из 255", "SetImagingSettings: IrCutFilter=OFF"),
+                 step("неисправна ИК-подсветка, нет освещения или закрыт объектив", CONTRACTOR, "проверить ИК-подсветку, освещение и купол на месте", AFTER)],
+    "overexposed": [step("сбита экспозиция", REMOTE, "настроить экспозицию / WDR", "новый снимок: пересвечено меньше 10% кадра",
+                         "SetImagingSettings: Exposure, WideDynamicRange"),
+                    step("в объектив светит прожектор или фонарь", CONTRACTOR, "изменить ракурс или закрыть источник света", AFTER)],
+    "blur": [step("сбит фокус", REMOTE, "запустить автофокус", SHARP, "Imaging Move: AutoFocus"),
+             step("механически сбит фокус или грязный купол", CONTRACTOR, "навести фокус на месте, при необходимости почистить купол", AFTER)],
+    "dirt": [step("сбит фокус (по кадру не всегда отличить от грязи)", REMOTE, "запустить автофокус", SHARP, "Imaging Move: AutoFocus"),
+             step("загрязнён купол", CONTRACTOR, "почистить купол / объектив", AFTER)],
+    "droplets_frost": [step("капли или конденсат", REMOTE, "включить обогрев / дворник", "новый снимок через 30 мин: чёткость краёв не ниже 0,3",
+                            "SendAuxiliaryCommand: tt:Wiper|On"),
+                       step("нарушена герметичность или нет обогрева", CONTRACTOR, "протереть купол, проверить герметичность и обогрев", AFTER)],
+    "low_res_stream": [step("выбран дополнительный поток", REMOTE, "переключить на основной поток", "новый снимок: полное разрешение, чёткость в норме",
+                            "Media: основной профиль потока"),
+                       step("сбиты настройки или прошивка", CONTRACTOR, "проверить настройки и прошивку камеры", AFTER)],
+    "ir_stuck": [step("ИК-фильтр в ручном режиме", REMOTE, "вернуть ИК-фильтр в режим «авто»", "днём новый снимок снова цветной",
+                      "SetImagingSettings: IrCutFilter=AUTO"),
+                 step("заклинил механизм ИК-фильтра", CONTRACTOR, "почистить или заменить механизм ИК-фильтра", AFTER)],
+    "branches": [step("ветка перед камерой", CITY, "обрезать ветки перед камерой", AFTER)],
+    "cobweb": [step("паутина на куполе", CONTRACTOR, "очистить купол от паутины", AFTER)],
+    "stripes": [step("наводки по питанию или кабелю", CONTRACTOR, "проверить питание, заземление и кабель камеры", AFTER)],
+    "shift": [step("PTZ-камера ушла с пресета", REMOTE, "вернуть камеру в пресет", "новый снимок совпадает с эталоном", "PTZ GotoPreset / GotoHomePosition"),
+              step("сбито крепление", CONTRACTOR, "выставить ракурс на месте, проверить крепление", AFTER)],
+    "check": [step("неясно", OPERATOR, "посмотреть кадр и решить, дефект это или норма", "решение оператора")],
+}
+
+
+def plan_summary(plan):
+    return plan[0]["do"] + (f"; не помогло — {plan[1]['do']}" if len(plan) > 1 else "")
+
+
+# тип -> (неисправность; действие; первый шаг удалённый; команда ONVIF; кому первым) — собирается из FAULTS и PLANS,
+# чтобы словарь был один
+DEFECTS = {k: (FAULTS[k], plan_summary(PLANS[k]), PLANS[k][0]["who"] == REMOTE, PLANS[k][0]["onvif"], PLANS[k][0]["who"])
+           for k in FAULTS}
 SOFT_FLAGS = ["f_too_dark", "f_low_contrast", "f_blur", "f_letterbox"]
 REASONS = {"f_too_dark": "очень тёмный кадр", "f_low_contrast": "низкий контраст",
            "f_blur": "мало резкости", "f_letterbox": "чёрные поля по краям"}
@@ -65,13 +115,15 @@ SUSPECT_FROM = 0.7         # модель не уверена до тревог�
 BLUR_LIKE = {"blur", "dirt", "droplets_frost", "low_res_stream"}
 CRISP_MUDDY = 0.15         # ниже — края размыты по всему кадру (норма обычно 0.3-0.7)
 CRISP_BLIND = 0.07         # ниже — почти ничего не видно
+DAY_CONTRAST = None        # обычный контраст дневных камер выгрузки (10-й и 90-й процентили), считается в main()
 
 
 def defect(kind, severity, confidence, source, evidence="", area_pct=100.0):
     fault, action, remote, onvif, to = DEFECTS[kind]
+    plan = PLANS[kind]
     return {"type": kind, "fault": fault, "severity": int(severity), "area_pct": area_pct, "action": action,
-            "remote_fixable": remote, "onvif": onvif, "recipient": to, "fallback": CONTRACTOR if remote else None,
-            "confidence": round(float(confidence), 2), "source": source, "evidence": evidence}
+            "remote_fixable": remote, "onvif": onvif, "recipient": to, "fallback": plan[1]["who"] if len(plan) > 1 else None,
+            "plan": plan, "confidence": round(float(confidence), 2), "source": source, "evidence": evidence}
 
 
 def persist(m, strict=True):
@@ -136,8 +188,11 @@ def camera_defects(a, m, rejected, crisp=None):
     if m is not None and m.p_defect > 0.5 and m.top_defect in BLUR_LIKE and muddy:
         # модель подозревает муть + края размыты по всему кадру -> подтверждённый дефект, а не «на проверку»
         sev = max(int(m.severity), 5 if crisp < CRISP_BLIND else 4)
-        found.append(defect(m.top_defect, sev, max(float(m.p_defect), 0.8), "model+crisp",
-                            f"{persist(m, strict=False)}; края размыты по всему кадру (чёткость {crisp:.2f} при норме 0,3–0,7)"))
+        ev = f"{persist(m, strict=False)}; края размыты по всему кадру (чёткость {crisp:.2f} при норме 0,3–0,7)"
+        if DAY_CONTRAST and m.top_defect == "dirt" and a.light == "day" and a.contrast < 0.75 * DAY_CONTRAST[0]:
+            # пелена: контраст ниже, чем у 90% дневных камер, — признак грязи/плёнки, а не чистого расфокуса
+            ev += f"; контраст {a.contrast:.0f} при обычных для дня {DAY_CONTRAST[0]:.0f}–{DAY_CONTRAST[1]:.0f}"
+        found.append(defect(m.top_defect, sev, max(float(m.p_defect), 0.8), "model+crisp", ev))
     elif m is not None:
         if m.alarm:
             found.append(defect(m.top_defect, m.severity, m.p_defect, "model", persist(m)))
@@ -200,6 +255,8 @@ def main():
     args = ap.parse_args()
 
     la = pd.read_csv(DATA / f"layer_a_part{args.part}.csv").set_index("camera_id")
+    global DAY_CONTRAST
+    DAY_CONTRAST = la[la.light == "day"].contrast.quantile([.1, .9]).tolist()
     mp = DATA / f"model_part{args.part}.csv"
     model = pd.read_csv(mp).set_index("camera_id") if mp.exists() else None
     sp = DATA / f"stripes_part{args.part}.csv"

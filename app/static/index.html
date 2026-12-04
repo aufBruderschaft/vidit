@@ -145,6 +145,10 @@ h3{font-size:12.5px;font-weight:500;color:var(--muted);margin-bottom:6px}
 .steps li.now .n{background:var(--text);color:var(--bg);box-shadow:none}
 .steps li.done{color:var(--text-2)}
 .steps li.done .n{box-shadow:inset 0 0 0 1px var(--text-2)}
+.steps li.failed{color:var(--muted)}
+.steps li.failed b{text-decoration:line-through}
+.steps li .why{display:block;font-size:12.5px;margin-top:2px}
+.steps li .cmd{display:block;font-family:var(--mono);font-size:12px;margin-top:3px}
 .trio{display:grid;gap:8px;margin-top:12px}
 .trio figure{margin:0}.trio img{width:100%;border-radius:6px;display:block}
 .trio figcaption{font-size:12.5px;color:var(--muted);margin-top:3px}
@@ -208,9 +212,10 @@ h3{font-size:12.5px;font-weight:500;color:var(--muted);margin-bottom:6px}
       <h3>Цикл заявки</h3>
       <ol class="steps" id="lv-steps">
         <li data-step="ref"><span class="n">1</span><span><b>Эталон</b>запомнить, как камера должна видеть</span></li>
-        <li data-step="ticket"><span class="n">2</span><span><b>Дефект и заявка</b>система замечает, оператор подтверждает</span></li>
-        <li data-step="report"><span class="n">3</span><span><b>Отчёт подрядчика</b>работы выполнены</span></li>
-        <li data-step="accept"><span class="n">4</span><span><b>Приёмка по кадру</b>сравнение «после» с эталоном, решает инженер</span></li>
+        <li data-step="confirm"><span class="n">2</span><span><b>Дефект</b>держится 10 с, оператор подтверждает</span></li>
+        <li data-step="remote"><span class="n">3</span><span><b>Удалённая проверка</b>команда камере, система сама смотрит новый кадр</span></li>
+        <li data-step="report"><span class="n">4</span><span><b>Заявка и отчёт подрядчика</b>только если удалённо не помогло</span></li>
+        <li data-step="accept"><span class="n">5</span><span><b>Приёмка по кадру</b>сравнение «после» с эталоном, решает инженер</span></li>
       </ol>
       <div class="btns" id="lv-btns"></div>
       <div id="lv-result"></div>
@@ -313,8 +318,9 @@ function explain(c){
   const d=c.defects[0];
   if(!d) return "Автоматические проверки отклонений не нашли. Если на кадре всё же что-то не так, сообщите о проблеме: это попадёт в заявку и в примеры для дообучения модели.";
   if(d.type==="check") return `Простые проверки заметили отклонения (${(d.reasons||[]).join(", ")}), модель их не подтвердила. Посмотрите кадр: если всё в порядке, отметьте как норму — камера больше не попадёт в очередь.`;
-  const to = d.recipient ? ` Кому: ${d.recipient}${d.fallback ? `; не поможет — ${d.fallback}` : ""}.` : "";
-  return `${d.fault || TYPE_RU[d.type]}. Основание: ${d.evidence || "кадр-доказательство"}. Что сделать: ${d.action}.${to}`;
+  const p = d.plan || [];
+  const todo = p.length ? `Сначала: ${p[0].do} (${p[0].who})` + (p[1] ? `; не поможет — ${p[1].do} (${p[1].who})` : "") : `Что сделать: ${d.action}`;
+  return `${d.fault || TYPE_RU[d.type]}. Основание: ${d.evidence || "кадр-доказательство"}. ${todo}.`;
 }
 function renderDetail(){
   if(S.view==="open") return renderOpen();
@@ -322,9 +328,15 @@ function renderDetail(){
   if(!c){ $("#detail").innerHTML=`<p class="empty">Выберите камеру слева.</p>`; return; }
   const v=c.verdict, rep=v?.verdict==="report";
   const status = rep ? "red" : c.status;
-  const reason = rep ? lc(TYPE_RU[v.defect_type])+", отметил оператор" : c.defects[0] ? TYPE_RU[c.defects[0].type].toLowerCase() : c.status==="unknown" ? "кадр повреждён" : "проверки проблем не нашли";
+  const reason = rep ? lc(TYPE_RU[v.defect_type])+", отметил оператор" : c.defects[0] ? lc(TYPE_RU[c.defects[0].type]) : c.status==="unknown" ? "кадр повреждён" : "проверки проблем не нашли";
   const TAG = {confirm:"Подтверждено, заявка отправлена", reject:"Отмечено как норма", report:"Отмечено оператором, заявка отправлена"};
-  const buttons = v ? `<button class="btn primary" id="next">Следующая камера<kbd>↓</kbd></button><button class="btn link" id="undo">Отменить решение</button>`
+  const cs = v?.case, fixed = cs?.steps?.find(s=>s.status==="done");
+  const CASE_TAG = {remote:"Команда отправлена камере, ждём новый снимок", sent:`Заявка отправлена: ${cs?.steps?.[cs?.active]?.who || ""}`,
+    closed: fixed?.onvif ? "Исправлено удалённо, выезд не понадобился" : "Исправлено", engineer:"Все шаги не помогли — решает инженер"};
+  const tagText = cs ? CASE_TAG[cs.state] : TAG[v?.verdict];
+  const buttons = cs?.state==="remote"
+    ? `<button class="btn primary" id="step-ok">Помогло</button><button class="btn ghost" id="step-no">Не помогло</button><button class="btn link" id="undo">Отменить решение</button>`
+    : v ? `<button class="btn primary" id="next">Следующая камера<kbd>↓</kbd></button><button class="btn link" id="undo">Отменить решение</button>`
     : (c.defects.length || c.status==="unknown")
       ? `<button class="btn primary" id="ok">Подтвердить и отправить заявку<kbd>Y</kbd></button><button class="btn ghost" id="no">Это норма<kbd>N</kbd></button><button class="btn link" id="rep">Причина другая</button>`
       : `<button class="btn ghost" id="rep">Сообщить о проблеме</button>`;
@@ -332,14 +344,15 @@ function renderDetail(){
       <div class="s">${esc(d.evidence || SOURCE_RU[d.source] || "сработало правило")}</div></div>
       <div class="p">${Math.round(d.confidence*100)}%</div><div class="bar"><i style="width:${Math.round(d.confidence*100)}%"></i></div></div>`).join("")
     || `<div class="fault"><div class="s">${c.status==="unknown" ? "Нет пригодного кадра для проверки" : "Ничего не найдено"}</div></div>`;
-  const acts = rep ? actHtml(v.ticket.onvif, v.ticket.method, v.ticket.work)
+  const plan = cs?.steps || c.defects.find(d=>d.type!=="check")?.plan;
+  const acts = plan?.length ? planHtml(plan) : rep ? actHtml(v.ticket.onvif, v.ticket.method, v.ticket.work)
     : c.defects.filter(d=>d.type!=="check").map(d=>actHtml(d.remote_fixable && d.onvif,
         d.recipient ? d.recipient + (d.fallback ? `; не поможет — ${d.fallback}` : "") : (d.remote_fixable?"удалённо, без выезда":"выезд бригады"), d.action)).join("")
       || (c.status==="unknown" ? actHtml(null,"проверка канала","проверить связь и питание, запросить свежий кадр")
          : c.defects.length ? actHtml(null,"проверка оператором","посмотреть кадр и решить, норма это или дефект") : actHtml(null,"действий не требуется","камера видит нормально"));
   $("#detail").innerHTML = `
     <div class="dhead"><h1>${esc(c.camera_id)}</h1><p>${esc(c.group)}, снято ${when(c.checked_at)}, ${LIGHT_RU[c.light]||""}${c.is_outdoor===false?", в помещении":c.is_outdoor?", на улице":""}</p>
-      ${v?`<span class="tag">${TAG[v.verdict]}</span>`:""}</div>
+      ${v?`<span class="tag">${esc(tagText)}</span>`:""}</div>
     <div class="frame vf" style="--st:${ST[status]}"><img src="/${esc(c.evidence_frame)}" alt="Кадр камеры ${esc(c.camera_id)}">${CORNERS}
       <div class="pill"><b>${STATUS_RU[status]}</b><span>${esc(reason)}</span></div></div>
     <div class="abar"><p class="explain">${esc(rep ? `Проверки проблем не нашли, оператор отметил: ${lc(TYPE_RU[v.defect_type])}. Это пропуск системы — кадр уйдёт в примеры для дообучения.` : (ASK && c.assistant) || explain(c))}${
@@ -349,7 +362,9 @@ function renderDetail(){
         placeholder="Спросить помощника про эту камеру: например, почему нужен выезд?"><button class="btn ghost" type="submit">Спросить</button></form>
       <p class="answer" id="ask-a" hidden></p>` : ""}
     ${v ? "" : `<div class="chooser" id="chooser" hidden><p>Что не так на кадре?</p><div class="chips">${REPORTABLE.map(t=>`<button class="chip" data-type="${t}">${TYPE_RU[t]}</button>`).join("")}</div></div>`}
-    <div class="more"><div><h3>Что найдено</h3>${faults}</div><div><h3>Что сделать</h3>${acts}${v?.ticket ? ticketHtml(v.ticket) : ""}</div></div>`;
+    <div class="more"><div><h3>Что найдено</h3>${faults}</div><div><h3>Что сделать</h3>${acts}${cs?.state==="remote" ? `<p class="note" style="font-size:12.5px;color:var(--muted)">Как система поймёт, что помогло: ${esc(cs.steps[cs.active].check)}. В прототипе камеры не подключены, поэтому результат нажимается вручную — это симуляция нового снимка.</p>` : ""}${v?.ticket ? ticketHtml(v.ticket, cs?.state==="remote" ? "Команда камере" : "Заявка") : ""}</div></div>`;
+  $("#step-ok")?.addEventListener("click", ()=>stepResult(true));
+  $("#step-no")?.addEventListener("click", ()=>stepResult(false));
   $("#ok")?.addEventListener("click", ()=>decide("confirm"));
   $("#no")?.addEventListener("click", ()=>decide("reject"));
   $("#undo")?.addEventListener("click", ()=>decide("reset"));
@@ -367,10 +382,24 @@ function renderDetail(){
 }
 const actHtml = (cmd, how, what) => `<div class="act"><div class="how">${esc(how)}</div><div class="what">${esc(what)}</div>${cmd?`<div class="cmd">ONVIF: ${esc(cmd)}</div>`:""}</div>`;
 const ticketRows = t => [["Номер",t.number],["Создана",when(t.created_at)],["Камера",t.camera_id],["Объект",t.object],["Адрес",t.address],
-  ["Неисправность",t.fault],["Основание",t.evidence],["Работы",t.work],["Кому",t.recipient ? t.recipient + (t.fallback ? `; не поможет — ${t.fallback}` : "") : null],
+  ["Неисправность",t.fault],["Основание",t.evidence],["Проверяем причину",t.cause],["Работы",t.work],["Уже пробовали",t.tried],["Как поймём, что помогло",t.check],["Кому",t.recipient ? t.recipient + (t.fallback ? `; не поможет — ${t.fallback}` : "") : null],
   ["Способ",t.method],["ONVIF",t.onvif],["Приоритет",t.priority],["Решение",t.basis],
-  ["Отправлено", t.sent_at ? `${when(t.sent_at)}, ${t.channel}` : null]].filter(r=>r[1]);
-const ticketHtml = t => `<div class="ticket"><h4>Заявка</h4><dl>${ticketRows(t).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+  ["Отправлено", t.sent_at ? `${when(t.sent_at)}, ${t.channel}` : null],["Итог",t.result]].filter(r=>r[1]);
+const STEP_RU = {active:"сейчас", done:"помогло", failed:"не помогло"};
+// цепочка проверок: сначала дешёвое и удалённое, потом выезд; у каждого шага — какую причину проверяем и как поймём результат
+const planHtml = plan => `<ol class="steps">${plan.map((s,i)=>`<li class="${s.status==="active"?"now":s.status||""}"><span class="n">${s.status==="done"?"✓":i+1}</span>
+  <span><b>${esc(s.do)}</b>${i===0?"сначала":"если не помогло"}: ${esc(s.who)}${STEP_RU[s.status]?` — ${STEP_RU[s.status]}`:""}
+  <span class="why">Проверяем причину: ${esc(s.cause)}. Как поймём, что помогло: ${esc(s.check)}</span>${s.onvif?`<span class="cmd">ONVIF: ${esc(s.onvif)}</span>`:""}</span></li>`).join("")}</ol>`;
+async function stepResult(ok){
+  const id=S.sel[S.view];
+  const r = await fetch(`/api/camera/${encodeURIComponent(id)}/step`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ok})});
+  if(!r.ok){ toast("Не удалось сохранить результат: ошибка сервера " + r.status); return; }
+  const rec = await r.json(); S.cams.find(x=>x.camera_id===id).verdict = rec;
+  const res = rec.ticket.result || "помогло";
+  toast(ok ? res[0].toUpperCase() + res.slice(1) : rec.case.state==="engineer" ? "Не помогло, шаги закончились — решает инженер" : `Не помогло — заявка отправлена: ${rec.ticket.recipient}`);
+  renderHead(); renderList(); S.sel[S.view]=id; renderDetail();
+}
+const ticketHtml = (t, title="Заявка") => `<div class="ticket"><h4>${title}</h4><dl>${ticketRows(t).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
   <div class="btns" style="margin-top:12px"><button class="btn ghost" id="copy">Скопировать текст</button></div>
   <p class="note">Отправка сейчас — файл в папке outbox; почта или API получателя подключаются заменой одной функции. Поля приведём к форме из приложения к контракту.</p></div>`;
 const ticketText = t => ticketRows(t).map(([k,v])=>`${k}: ${v}`).join("\n");
@@ -380,7 +409,7 @@ async function decide(verdict, defect_type=null){
   const r = await fetch(`/api/camera/${encodeURIComponent(id)}/verdict`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({verdict, defect_type})});
   if(!r.ok){ toast("Не удалось сохранить решение: ошибка сервера " + r.status); return; }
   const rec = await r.json(); const c = S.cams.find(x=>x.camera_id===id); c.verdict = verdict==="reset" ? null : rec;
-  toast(rec?.ticket ? `Заявка ${rec.ticket.number} отправлена: ${rec.ticket.recipient}` : verdict==="reject" ? "Отмечено как норма: камера больше не попадёт в очередь" : "Решение отменено, заявка отозвана");
+  toast(rec?.case?.state==="remote" ? `Команда камере: ${rec.ticket.work}. Выезд — только если не поможет` : rec?.ticket ? `Заявка ${rec.ticket.number} отправлена: ${rec.ticket.recipient}` : verdict==="reject" ? "Отмечено как норма: камера больше не попадёт в очередь" : "Решение отменено, заявка отозвана");
   S.sel[S.view]=id; renderHead(); renderList(); S.sel[S.view]=id; renderDetail();
 }
 
@@ -418,6 +447,9 @@ function renderOpen(){
 
 // ---------- живая камера ----------
 const CONFIRM_MS = 10000;   // столько отклонение должно держаться, чтобы стать тревогой
+const REMOTE_WAIT_MS = 6000; // через столько после удалённой команды система смотрит новый кадр (на улице — минуты)
+function liveTicket(s){ LV.ticket={number:LV.number, reason:LV.fault||LV.reason, recipient:s?.who||"подрядчик по обслуживанию камер", work:s?.do||"",
+  tried:LV.case.history.join("; ")||null}; LV.step="ticket"; }
 const LV = {stream:null, ref:null, refImg:null, beforeImg:null, afterImg:null, step:"ref", status:null, reason:"", pending:null, streak:0, ticket:null, result:null, timer:null, raf:null};
 const G = {w:320, h:180};
 const work = document.createElement("canvas"); work.width=G.w; work.height=G.h;
@@ -438,18 +470,18 @@ function judge(g, sh){
   // зависание: кадр не меняется ни на пиксель ~4 секунды (у живой камеры всегда есть шум матрицы)
   if(LV.prevG){ let d=0; for(let i=0;i<g.length;i+=11) d+=Math.abs(g[i]-LV.prevG[i]); LV.still = d/(g.length/11) < 0.03 ? (LV.still||0)+1 : 0; }   // 0.03 — кадры практически идентичны; у живой вебки шум больше даже в статичной сцене
   LV.prevG=g;
-  if(LV.still>=12) return {status:"red", reason:"изображение зависло: кадр не меняется несколько секунд", lost:[], bright};
+  if(LV.still>=12) return {status:"red", kind:"frozen", reason:"изображение зависло: кадр не меняется несколько секунд", lost:[], bright};
   const glare=brightShare(g);
   const use=[...Array(64).keys()].filter(i=>LV.ref.sh[i]>30);           // плоские участки эталона (стена, небо) не считаем
   const lost=use.filter(i=>sh[i]<LV.ref.sh[i]*0.5);
   let diff=0; for(let i=0;i<g.length;i+=7) diff+=Math.abs(g[i]-LV.ref.g[i]); diff/=g.length/7;
   const share=lost.length/Math.max(1,use.length);
   let r;
-  if(bright<25 && LV.ref.bright>40) r={status:"red", reason:"темно: объектив закрыт или нет света"};
-  else if(glare>.25 && LV.ref.glare<.1) r={status:"red", reason:`засветка: ${Math.round(glare*100)}% кадра пересвечено, в объектив светит яркий источник`};
-  else if(share>=.6) r={status:"red", reason:`резкость пропала почти везде (${lost.length} из ${use.length} участков): расфокус, запотевание или плёнка`};
-  else if(share>=.15) r={status:"yellow", reason:`пятно на объективе: потеряли резкость ${lost.length} из ${use.length} участков`};
-  else if(diff>28) r={status:"yellow", reason:"картинка заметно отличается от эталона: сдвиг ракурса или изменилась сцена"};
+  if(bright<25 && LV.ref.bright>40) r={status:"red", kind:"too_dark", reason:"темно: объектив закрыт или нет света"};
+  else if(glare>.25 && LV.ref.glare<.1) r={status:"red", kind:"overexposed", reason:`засветка: ${Math.round(glare*100)}% кадра пересвечено, в объектив светит яркий источник`};
+  else if(share>=.6) r={status:"red", kind:"blur", reason:`резкость пропала почти везде (${lost.length} из ${use.length} участков): расфокус, запотевание или плёнка`};
+  else if(share>=.15) r={status:"yellow", kind:"dirt", reason:`пятно на объективе: потеряли резкость ${lost.length} из ${use.length} участков`};
+  else if(diff>28) r={status:"yellow", kind:"shift", reason:"картинка заметно отличается от эталона: сдвиг ракурса или изменилась сцена"};
   else r={status:"green", reason:"совпадает с эталоном"};
   return {...r, lost, bright};
 }
@@ -470,7 +502,7 @@ function tick(){
   const now=Date.now(), was=LV.status;
   if(res.status==="green"){ LV.ok=(LV.ok||0)+1; if(LV.ok>=3){ LV.since=0; LV.status="green"; LV.reason=res.reason; } }
   else { LV.ok=0; LV.since=LV.since||now;
-    if(LV.status!=="green" || now-LV.since>=CONFIRM_MS){ LV.status=res.status; LV.reason=res.reason; } }
+    if(LV.status!=="green" || now-LV.since>=CONFIRM_MS){ LV.status=res.status; LV.reason=res.reason; LV.kind=res.kind; } }
   if(was!==LV.status){ if(LV.step==="watch" && was==="green"){ LV.beforeImg=snapshot(); toast("Отклонение держится 10 секунд: камера не видит как в эталоне"); } renderLive(); }
   const wait = LV.status==="green" && LV.since && res.status!=="green";
   drawLive(res, LV.status!=="green");
@@ -483,30 +515,44 @@ async function setRef(){
   const gs=[], ss=[]; for(let k=0;k<6;k++){ const g=grayOf(); gs.push(g); ss.push(cells(g)); await new Promise(r=>setTimeout(r,120)); }
   const g=gs[0].map((_,i)=>gs.reduce((a,x)=>a+x[i],0)/gs.length), sh=ss[0].map((_,i)=>ss.reduce((a,x)=>a+x[i],0)/ss.length);
   LV.ref={g, sh, bright:mean(g), glare:brightShare(g)}; LV.shAvg=null; LV.still=0; LV.refImg=snapshot();
-  Object.assign(LV,{status:"green", reason:"совпадает с эталоном", since:0, ok:0, step:"watch", ticket:null, result:null, beforeImg:null, afterImg:null}); toast("Эталон запомнен"); renderLive(); }
+  Object.assign(LV,{status:"green", reason:"совпадает с эталоном", since:0, ok:0, kind:null, case:null, step:"watch", ticket:null, result:null, beforeImg:null, afterImg:null}); toast("Эталон запомнен"); renderLive(); }
 function renderLive(){
-  const order=["ref","ticket","report","accept"], cur={ref:"ref",watch:"ticket",ticket:"report",report:"accept",done:"accept"}[LV.step];
+  const order=["ref","confirm","remote","report","accept"], cur={ref:"ref",watch:"confirm",remote:"remote",ticket:"report",report:"accept",done:"accept"}[LV.step];
   document.querySelectorAll("#lv-steps li").forEach(li=>{ const i=order.indexOf(li.dataset.step), j=order.indexOf(cur);
-    li.className = i<j || LV.step==="done" ? "done" : i===j ? "now" : ""; });
+    // исправили удалённо — шаги «заявка» и «приёмка» не понадобились
+    li.className = LV.result?.remote && i>=3 ? "" : i<j || LV.step==="done" ? "done" : i===j ? "now" : ""; });
   let b="";
   if(!LV.ref) b=`<button class="btn primary" id="lv-ref">Запомнить эталон</button>`;
-  else if(LV.step==="watch") b = LV.status!=="green" ? `<button class="btn primary" id="lv-ticket">Подтвердить и создать заявку</button><button class="btn link" id="lv-ref">Новый эталон</button>`
+  else if(LV.step==="watch") b = LV.status!=="green" ? `<button class="btn primary" id="lv-ticket">Подтвердить дефект</button><button class="btn link" id="lv-ref">Новый эталон</button>`
                                                      : `<button class="btn ghost" id="lv-ref">Запомнить эталон заново</button>`;
+  else if(LV.step==="remote") b=`<button class="btn ghost" disabled>Команда отправлена, проверяю новый кадр…</button>`;
   else if(LV.step==="ticket") b=`<button class="btn primary" id="lv-report">Подрядчик отчитался о работах</button>`;
   else if(LV.step==="report") b = LV.result ? `<button class="btn primary" id="lv-accept">Принять работы</button><button class="btn ghost" id="lv-return">Вернуть подрядчику</button>`
                                             : `<button class="btn ghost" disabled>Проверяю кадр «после»…</button>`;
   else b=`<button class="btn ghost" id="lv-ref">Начать заново</button>`;
   $("#lv-btns").innerHTML=b;
   $("#lv-ref")?.addEventListener("click", setRef);
-  $("#lv-ticket")?.addEventListener("click", ()=>{ LV.ticket={number:`VID-LIVE-${String(Date.now()).slice(-5)}`, reason:LV.reason}; LV.beforeImg=LV.beforeImg||snapshot(); LV.step="ticket"; toast(`Заявка ${LV.ticket.number} создана`); renderLive(); });
+  $("#lv-ticket")?.addEventListener("click", ()=>{
+    // цепочка: удалённая команда -> через REMOTE_WAIT_MS система сама смотрит кадр -> помогло: закрыто; нет: заявка подрядчику
+    const plan=(PLANS?.plans?.[LV.kind]||[]).map(s=>({...s}));
+    LV.case={steps:plan, history:[]}; LV.fault=LV.reason; LV.number=`VID-LIVE-${String(Date.now()).slice(-5)}`; LV.beforeImg=LV.beforeImg||snapshot();
+    if(plan[0] && plan[0].who===PLANS.remote){
+      LV.step="remote"; toast(`Команда камере: ${plan[0].do}`); renderLive();
+      setTimeout(()=>{ if(LV.step!=="remote") return;
+        if(LV.status==="green"){ LV.ticket={number:LV.number, reason:LV.fault, recipient:plan[0].who, work:plan[0].do}; LV.step="done";
+          LV.result={remote:true, ok:true, text:`кадр снова как в эталоне`, final:"Исправлено удалённо, выезд не понадобился"}; toast("Помогло удалённо: выезд не нужен"); }
+        else { LV.case.history.push(`${plan[0].do} — не помогло`); liveTicket(plan[1]); toast(`Удалённо не помогло — заявка: ${LV.ticket.recipient}`); }
+        renderLive(); }, REMOTE_WAIT_MS);
+    } else { liveTicket(plan[0]); toast(`Заявка ${LV.ticket.number} отправлена: ${LV.ticket.recipient}`); renderLive(); } });
   $("#lv-report")?.addEventListener("click", ()=>{ LV.step="report"; LV.result=null; renderLive();
     setTimeout(()=>{ LV.afterImg=snapshot(); LV.result = LV.status==="green" ? {ok:true, text:"Кадр «после» совпадает с эталоном. Работы можно принимать."}
         : {ok:false, text:`Дефект остался: ${LV.reason}. Оснований принять работы нет.`}; renderLive(); }, 2000); });
   $("#lv-accept")?.addEventListener("click", ()=>{ LV.step="done"; LV.result.final="Работы приняты, заявка закрыта"; renderLive(); });
   $("#lv-return")?.addEventListener("click", ()=>{ LV.step="ticket"; LV.result=null; LV.afterImg=null; toast("Заявка возвращена подрядчику"); renderLive(); });
   const imgs=[["Эталон",LV.refImg],["До",LV.beforeImg],["После",LV.afterImg]].filter(x=>x[1]);
-  $("#lv-result").innerHTML = (LV.ticket ? `<div class="ticket"><h4>Заявка ${esc(LV.ticket.number)}</h4><dl><dt>Неисправность</dt><dd>${esc(LV.ticket.reason)}</dd>
-      <dt>Основание</dt><dd>автоматическая проверка vidit, подтверждено оператором</dd>${LV.result?`<dt>Проверка «после»</dt><dd>${esc(LV.result.text)}</dd>`:""}
+  $("#lv-result").innerHTML = (LV.ticket ? `<div class="ticket"><h4>${LV.ticket.recipient===PLANS?.remote ? "Команда камере" : "Заявка"} ${esc(LV.ticket.number)}</h4><dl><dt>Неисправность</dt><dd>${esc(LV.ticket.reason)}</dd>
+      ${LV.ticket.recipient?`<dt>Кому</dt><dd>${esc(LV.ticket.recipient)}</dd>`:""}${LV.ticket.work?`<dt>Работы</dt><dd>${esc(LV.ticket.work)}</dd>`:""}${LV.ticket.tried?`<dt>Уже пробовали</dt><dd>${esc(LV.ticket.tried)}</dd>`:""}
+      <dt>Основание</dt><dd>автоматическая проверка vidit, подтверждено оператором</dd>${LV.result?`<dt>${LV.result.remote?"Проверка после команды":"Проверка «после»"}</dt><dd>${esc(LV.result.text)}</dd>`:""}
       ${LV.result?.final?`<dt>Итог</dt><dd>${esc(LV.result.final)}</dd>`:""}</dl></div>` : "")
     + (imgs.length>1 ? `<div class="trio">${imgs.map(([t,s])=>`<figure><img src="${s}" alt=""><figcaption>${t}</figcaption></figure>`).join("")}</div>` : "");
 }
@@ -569,7 +615,8 @@ if(new URLSearchParams(location.search).has("open")) document.querySelector('.ta
 
 (async()=>{ S.cams = await (await fetch("/api/cameras")).json(); setView("queue"); })();
 // есть ли локальный помощник (Ollama); если нет — поле вопроса просто не показываем
-var LLM=null;   // var, а не let: renderDetail может обратиться к LLM до этой строки
+var LLM=null, PLANS=null;
+fetch("/api/plans").then(r=>r.json()).then(j=>{ PLANS=j; }).catch(()=>{});   // цепочки проверок — с сервера, словарь один   // var, а не let: renderDetail может обратиться к LLM до этой строки
 fetch("/api/assistant").then(r=>r.json()).then(j=>{ LLM=j.model; if(LLM && S.cams?.length && S.view!=="live" && S.view!=="open") renderDetail(); }).catch(()=>{});
 </script>
 </body>

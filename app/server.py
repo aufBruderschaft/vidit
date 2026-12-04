@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-from findings import DEFECTS  # noqa: E402  (словарь «дефект -> действие» — один на весь проект)
+from findings import DEFECTS, FAULTS, PLANS, REMOTE  # noqa: E402  (словари неисправностей и цепочек проверок — одни на весь проект)
 
 DATA = ROOT / "data"
 STATIC = Path(__file__).resolve().parent / "static"
@@ -35,6 +35,7 @@ KGD = dt.timezone(dt.timedelta(hours=2))
 TYPE_RU = {k: v[0] for k, v in DEFECTS.items()}
 OUTBOX = DATA / "outbox"
 CHANNEL = "папка outbox (заглушка: на её месте почта или API получателя)"
+CHANNEL_ONVIF = "команда камере по ONVIF (заглушка: в прототипе камеры не подключены, команда пишется в outbox)"
 
 app = FastAPI(title="vidit")
 
@@ -87,7 +88,7 @@ def send_ticket(t):
     """«Отправка» заявки получателю. Сейчас — файл в outbox/<получатель>/; почта или API получателя — заменой этой функции."""
     folder = OUTBOX / re.sub(r"[^\w-]+", "_", t["recipient"]).strip("_")
     folder.mkdir(parents=True, exist_ok=True)
-    t["sent_at"], t["channel"] = now(), CHANNEL
+    t["sent_at"], t["channel"] = now(), CHANNEL_ONVIF if t["recipient"] == REMOTE else CHANNEL
     (folder / f"{t['number']}.json").write_text(json.dumps(t, ensure_ascii=False, indent=1), encoding="utf-8")
     return t
 
@@ -95,9 +96,45 @@ def send_ticket(t):
 def recall_ticket(t):
     """Отмена решения: заявку отзываем — переносим в outbox/_отозвано/, ничего не удаляя."""
     for f in OUTBOX.glob(f"*/{t['number']}.json"):
+        if f.parent.name == "_отозвано":
+            continue
         dst = OUTBOX / "_отозвано"
         dst.mkdir(parents=True, exist_ok=True)
-        f.rename(dst / f.name)
+        f.rename(dst / f"{f.parent.name}__{f.name}")
+
+
+def plan_of(cam):
+    """Цепочка проверок для главной находки камеры (для «нет данных» — как для «нет изображения»)."""
+    main = cam["defects"][0] if cam["defects"] else None
+    if main:
+        return [dict(x) for x in (main.get("plan") or PLANS.get(main["type"], []))]
+    return [dict(x) for x in PLANS["no_signal"]] if cam.get("status") == "unknown" else []
+
+
+def start_case(cam, number, basis=None):
+    """Оператор подтвердил: начинаем с первого шага цепочки."""
+    t = make_ticket(cam, number)
+    if basis:
+        t["basis"] = basis
+    case = {"steps": [dict(x, status="pending") for x in plan_of(cam)], "history": [], "state": "open"}
+    return activate(case, t, 0)
+
+
+def activate(case, t, i):
+    """Сделать активным шаг i: удалённый — «команда камере», иначе — заявка исполнителю. В заявке — что уже пробовали."""
+    steps = case["steps"]
+    if i >= len(steps):
+        case["state"], case["active"] = "engineer", None       # все шаги не помогли — решает инженер
+        return case, t
+    st = steps[i]
+    st["status"], st["at"] = "active", now()
+    case["active"] = i
+    remote = st["who"] == REMOTE
+    case["state"] = "remote" if remote else "sent"
+    t = dict(t, recipient=st["who"], work=st["do"], cause=st["cause"], check=st["check"],
+             onvif=st["onvif"] if remote else None, method="удалённо: команда камере, без выезда" if remote else "выезд",
+             fallback=steps[i + 1]["who"] if i + 1 < len(steps) else None, tried="; ".join(case["history"]) or None)
+    return case, send_ticket(t)
 
 
 FEEDBACK = DATA / "operator_feedback.csv"
@@ -209,24 +246,54 @@ def set_verdict(camera_id: str, body: Verdict):
         rec = {"verdict": body.verdict, "note": body.note, "at": now()}
         number = sum(1 for x in v.values() if x.get("ticket")) + 1
         if body.verdict == "confirm":
-            rec["ticket"] = send_ticket(make_ticket(cams[camera_id], number))
+            rec["case"], rec["ticket"] = start_case(cams[camera_id], number)
         elif body.verdict == "report":
             # оператор сам указал причину: система её пропустила или назвала неверно
             fault, action, remote, onvif, to = DEFECTS[body.defect_type]
             cam = dict(cams[camera_id], defects=[{"type": body.defect_type, "fault": fault, "severity": 3, "action": action,
                                                   "remote_fixable": remote, "onvif": onvif, "recipient": to,
-                                                  "fallback": DEFECTS["dirt"][4] if remote else None,
-                                                  "evidence": "оператор увидел на кадре"}])
+                                                  "plan": PLANS[body.defect_type], "evidence": "оператор увидел на кадре"}])
             rec["defect_type"] = body.defect_type
-            t = make_ticket(cam, number)
-            t["basis"] = "отмечено оператором вручную"
-            rec["ticket"] = send_ticket(t)
+            rec["case"], rec["ticket"] = start_case(cam, number, basis="отмечено оператором вручную")
             append_feedback(camera_id, f"defect:{body.defect_type}")
         else:
             append_feedback(camera_id, "normal")
         v[camera_id] = rec
     save_verdicts(v)
     return v.get(camera_id)
+
+
+class StepResult(BaseModel):
+    ok: bool
+
+
+@app.post("/api/camera/{camera_id}/step")
+def step_result(camera_id: str, body: StepResult):
+    """Результат активного шага. В работе его даёт новый снимок камеры после команды (сравнение с порогом из шага);
+    в прототипе камеры не подключены, поэтому результат передаёт интерфейс (кнопка помечена как симуляция)."""
+    v = load_verdicts()
+    rec = v.get(camera_id)
+    if not rec or not rec.get("case") or rec["case"].get("active") is None:
+        raise HTTPException(400, "у камеры нет активного шага")
+    case = rec["case"]
+    i = case["active"]
+    st = case["steps"][i]
+    st["status"], st["result_at"] = ("done" if body.ok else "failed"), now()
+    case["history"].append(f"{st['do']} ({st['who']}) — {'помогло' if body.ok else 'не помогло'}")
+    if body.ok:
+        case["state"], case["active"], case["cause_found"] = "closed", None, st["cause"]
+        rec["ticket"] = dict(rec["ticket"], closed_at=now(),
+                             result=f"помогло: {st['do']}" + ("; выезд не понадобился" if st["who"] == REMOTE else ""))
+    else:
+        case, rec["ticket"] = activate(case, rec["ticket"], i + 1)
+    v[camera_id] = rec
+    save_verdicts(v)
+    return rec
+
+
+@app.get("/api/plans")
+def plans():
+    return {"plans": PLANS, "faults": FAULTS, "remote": REMOTE}
 
 
 # ---------------- Открытые камеры: дорожные камеры Финляндии (Fintraffic / digitraffic.fi) ----------------
