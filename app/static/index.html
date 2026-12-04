@@ -230,7 +230,7 @@ h3{font-size:12.5px;font-weight:500;color:var(--muted);margin-bottom:6px}
 // названия — как у эксплуатации: неисправность камеры, а не «как выглядит картинка»
 const TYPE_RU = {no_signal:"Нет изображения", frozen:"Зависание видеопотока", too_dark:"Не работает ИК-подсветка", overexposed:"Засветка, сбита экспозиция",
   blur:"Сбит фокус", dirt:"Загрязнён купол", droplets_frost:"Капли или запотевание купола", low_res_stream:"Поток низкого качества",
-  ir_stuck:"Завис ИК-фильтр", branches:"Ветка в кадре", cobweb:"Паутина", shift:"Сбит ракурс", stripes:"Помехи в видеосигнале", check:"Требует просмотра"};
+  ir_stuck:"Завис ИК-фильтр", branches:"Ветка или листва у объектива", cobweb:"Паутина", shift:"Сбит ракурс", stripes:"Помехи в видеосигнале", check:"Требует просмотра"};
 const lc = s => s ? s[0].toLowerCase() + s.slice(1) : s;   // «Не работает ИК-…» -> «не работает ИК-…»
 const ASK = new URLSearchParams(location.search).has("ask");   // вопросы помощнику — только в режиме ?ask
 const STATUS_RU = {red:"Не видит", yellow:"Под вопросом", green:"Видит", unknown:"Нет данных"};

@@ -45,7 +45,7 @@ FAULTS = {
     "droplets_frost": "Капли или запотевание купола",
     "low_res_stream": "Камера отдаёт поток низкого качества",
     "ir_stuck": "Завис ИК-фильтр: днём включён ночной режим",
-    "branches": "Ветка в кадре",
+    "branches": "Ветка или листва вплотную к объективу",
     "cobweb": "Паутина перед объективом",
     "stripes": "Помехи в видеосигнале (полосы)",
     "shift": "Сбит ракурс",
@@ -88,6 +88,10 @@ PLANS = {
                       "SetImagingSettings: IrCutFilter=AUTO"),
                  step("заклинил механизм ИК-фильтра", CONTRACTOR, "почистить или заменить механизм ИК-фильтра", AFTER)],
     "branches": [step("ветка перед камерой", CITY, "обрезать ветки перед камерой", AFTER)],
+    # ночью в ИК конденсат или наледь на части купола выглядят как светлые размытые ветки — сначала исключаем их удалённо
+    "branches_night": [step("конденсат или наледь на куполе (ночью в ИК похожи на ветки)", REMOTE, "включить обогрев / дворник",
+                            "новый снимок через 30 мин: чёткость краёв не ниже 0,3", "SendAuxiliaryCommand: tt:Wiper|On"),
+                       step("ветка или листва перед камерой", CITY, "обрезать ветки перед камерой", AFTER)],
     "cobweb": [step("паутина на куполе", CONTRACTOR, "очистить купол от паутины", AFTER)],
     "stripes": [step("наводки по питанию или кабелю", CONTRACTOR, "проверить питание, заземление и кабель камеры", AFTER)],
     "shift": [step("PTZ-камера ушла с пресета", REMOTE, "вернуть камеру в пресет", "новый снимок совпадает с эталоном", "PTZ GotoPreset / GotoHomePosition"),
@@ -206,6 +210,11 @@ def camera_defects(a, m, rejected, crisp=None):
         d["reasons"] = reasons
         found.append(d)
     found = sanity(found, a, m)
+    for i, d in enumerate(found):
+        if d["type"] == "branches" and a.light != "day":
+            plan = PLANS["branches_night"]
+            found[i] = dict(d, plan=plan, action=plan_summary(plan), remote_fixable=True, onvif=plan[0]["onvif"],
+                            recipient=plan[0]["who"], fallback=plan[1]["who"])
     # один тип — одна запись, с максимальной уверенностью
     best = {}
     for d in found:
