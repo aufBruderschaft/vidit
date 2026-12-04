@@ -44,7 +44,7 @@ button{font:inherit;color:inherit}
 .tab[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .tab i{font-style:normal;opacity:.65;margin-left:4px}
 .list{overflow:auto;padding:4px 10px 20px;min-height:0}
-.item{display:grid;grid-template-columns:4px 84px 1fr auto;gap:10px;align-items:center;width:100%;text-align:left;
+.item{display:grid;grid-template-columns:4px 84px 1fr;gap:10px;align-items:center;width:100%;text-align:left;
   border:0;background:transparent;border-radius:8px;padding:8px 8px 8px 0;cursor:pointer}
 .item:hover{background:rgba(255,255,255,.35)}
 .item[aria-selected=true]{background:var(--paper)}
@@ -74,8 +74,9 @@ button{font:inherit;color:inherit}
 .corner.br{bottom:6px;right:6px;border-bottom-width:5px;border-right-width:5px}
 .readout{position:absolute;left:26px;bottom:26px;display:flex;align-items:flex-end;gap:10px;color:#fff;
   background:rgba(17,21,24,.72);padding:8px 14px 10px;border-radius:6px}
-.readout b{font-size:64px;line-height:.85;font-weight:800;color:var(--st);letter-spacing:-.03em}
-.readout span{font-size:13px;line-height:1.25;opacity:.85}
+.readout{flex-direction:column;align-items:flex-start;gap:4px;max-width:70%}
+.readout b{font-size:34px;line-height:1;font-weight:800;color:var(--st);letter-spacing:-.02em}
+.readout span{font-size:14px;line-height:1.3;opacity:.9}
 
 .body{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(320px,1fr);gap:30px;align-items:start}
 .faults-block{margin-top:20px}
@@ -152,6 +153,8 @@ const TYPE_RU = {no_signal:"Нет изображения", frozen:"Изобра
 const REPORTABLE = ["branches","blur","dirt","droplets_frost","too_dark","overexposed","shift","no_signal","frozen","ir_stuck","low_res_stream"];
 const LIGHT_RU = {day:"день", twilight:"сумерки", night:"ночь"};
 const MONTHS = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
+const SOURCE_RU = {model:"нашла модель", "model+crisp":"нашла модель, подтвердила проверка чёткости", rule:"сработало правило"};
+const STATUS_RU = {red:"Не видит", yellow:"Под вопросом", green:"Видит", unknown:"Нет данных"};
 const STATUS_COLOR = {red:"var(--red)", yellow:"var(--amber)", green:"var(--green)", unknown:"var(--graphite)"};
 const TABS = [
   ["queue","Очередь", c => c.status!=="green" && !c.verdict],
@@ -177,10 +180,11 @@ async function load(){
 function render(){ renderStats(); renderTabs(); renderList(); renderCam(); }
 
 function renderStats(){
-  const red = cams.filter(c=>c.status==="red").length, yel = cams.filter(c=>c.status==="yellow").length;
+  const red = cams.filter(c=>c.status==="red").length, yel = cams.filter(c=>c.status==="yellow").length,
+        unk = cams.filter(c=>c.status==="unknown").length;
   const remote = cams.filter(TABS[1][2]).length, done = cams.filter(c=>c.verdict).length;
   $("#stats").innerHTML = [
-    ["",cams.length,"камер проверено"],["red",red,"не видят"],["amber",yel,"под вопросом"],
+    ["",cams.length,"камер проверено"],["red",red,"не видят"],["amber",yel,"под вопросом"],["",unk,"нет данных"],
     ["blue",remote,"можно исправить удалённо"],["",done,"решено оператором"]]
     .map(([k,n,l])=>`<div class="stat ${k}"><b>${n}</b><span>${l}</span></div>`).join("");
 }
@@ -201,17 +205,17 @@ function renderList(){
     return `<button class="item${c.verdict?" done":""}" role="option" aria-selected="${c.camera_id===selected}" data-id="${esc(c.camera_id)}">
       <span class="bar" style="background:${STATUS_COLOR[c.status]}"></span>
       <img loading="lazy" src="/${esc(c.evidence_frame)}" alt="">
-      <span><span class="id">${esc(c.camera_id)}</span><br><span class="what">${d ? esc(TYPE_RU[d.type]||d.type) : "без замечаний"}</span></span>
-      <span class="sc">${c.score}</span></button>`; }).join("");
+      <span><span class="id">${esc(c.camera_id)}</span><br><span class="what">${d ? esc(TYPE_RU[d.type]||d.type) : c.status==="unknown" ? "нет данных" : "без замечаний"}</span></span></button>`; }).join("");
   $("#list").querySelectorAll(".item").forEach(b=>b.onclick=()=>{ selected=b.dataset.id; renderList(); renderCam(); });
 }
 
 function explain(c){
   if(c.assistant) return c.assistant;                       // текст LLM-помощника, когда он посчитан
   const d = c.defects[0];
+  if(c.status==="unknown") return c.note ? c.note[0].toUpperCase()+c.note.slice(1)+"." : "Кадр не удалось проверить.";
   if(!d) return "Автоматические проверки отклонений не нашли. Если на кадре всё же что-то не так, сообщите о проблеме: это попадёт в заявку и станет примером для дообучения модели.";
   if(d.type==="check") return `Простые проверки заметили отклонения (${(d.reasons||[]).join(", ")}), но модель их не подтвердила. Посмотрите кадр: если всё в порядке, отметьте камеру как норму, и она больше не попадёт в очередь.`;
-  const who = d.source==="model" ? "Модель по кадру видит" : "Правило проверки фиксирует";
+  const who = d.source.startsWith("model") ? "Модель по кадру видит" : "Правило проверки фиксирует";
   const fix = d.remote_fixable ? "Сначала стоит попробовать удалённую команду: выезд может не понадобиться." : "Удалённо это не исправить, нужен выезд.";
   return `${who}: ${TYPE_RU[d.type].toLowerCase()}, сила ${d.severity} из 5, уверенность ${Math.round(d.confidence*100)}%. ${fix}`;
 }
@@ -221,7 +225,7 @@ function renderCam(){
   if(!c){ $("#main").innerHTML = `<p class="empty">Выберите камеру в очереди слева.</p>`; return; }
   const faults = c.defects.map(d=>`
     <div class="fault"><div><div class="n">${esc(TYPE_RU[d.type]||d.type)}</div>
-      <div class="src">${d.source==="model"?"нашла модель":"сработало правило"}</div>
+      <div class="src">${SOURCE_RU[d.source]||"сработало правило"}</div>
       <div class="sev" aria-label="сила ${d.severity} из 5">${[1,2,3,4,5].map(i=>`<i class="${i<=d.severity?"on":""}"></i>`).join("")}</div></div>
       <div class="conf">${Math.round(d.confidence*100)}%</div>
       ${d.reasons?`<div class="reasons">${esc(d.reasons.join(", "))}</div>`:""}</div>`).join("");
@@ -233,12 +237,14 @@ function renderCam(){
     : `<div class="act field"><div class="how">Выезд бригады</div><div class="what">${esc(d.action)}</div></div>`).join("")
     || (c.defects.length
         ? `<div class="act field"><div class="how">Проверка оператором</div><div class="what">Посмотреть кадр и решить, норма это или дефект</div></div>`
+        : c.status==="unknown"
+        ? `<div class="act field"><div class="how">Проверка канала</div><div class="what">Проверить связь и питание камеры, запросить свежий кадр</div></div>`
         : `<div class="act ok"><div class="how">Действий не требуется</div><div class="what">Камера видит нормально</div></div>`);
   const TAG = {confirm:"Подтверждено, заявка создана", reject:"Отмечено как норма", report:"Проблема отмечена оператором, заявка создана"};
   const tag = v ? `<span class="verdict-tag">${TAG[v.verdict]}</span>` : "";
   const buttons = v
     ? `<button class="btn primary" id="next">Следующая камера</button><button class="btn link" id="undo">Отменить решение</button>`
-    : (c.defects.length ? `<button class="btn primary" id="ok">Подтвердить и создать заявку</button>
+    : (c.defects.length || c.status==="unknown" ? `<button class="btn primary" id="ok">Подтвердить и создать заявку</button>
        <button class="btn ghost" id="no">Это норма, убрать из очереди</button>
        <button class="btn link" id="report">Причина другая</button>`
        : `<button class="btn ghost" id="report">Сообщить о проблеме</button>`);
@@ -251,7 +257,8 @@ function renderCam(){
     <div class="viewer" style="--st:${reported ? "var(--red)" : STATUS_COLOR[c.status]}">
       <img src="/${esc(c.evidence_frame)}" alt="Кадр камеры ${esc(c.camera_id)}">
       <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
-      <div class="readout"><b>${c.score}</b><span>видимость<br>из 100</span></div>
+      <div class="readout"><b>${reported ? "Не видит" : STATUS_RU[c.status]}</b><span>${esc(reported ? TYPE_RU[v.defect_type] + ", отметил оператор"
+        : c.defects[0] ? TYPE_RU[c.defects[0].type] : c.status==="unknown" ? "кадр повреждён" : "проверки проблем не нашли")}</span></div>
     </div>
     <div class="faults-block"><h2>Что не так</h2><p class="explain">${esc(reported
       ? `Автоматические проверки проблем не нашли, оператор отметил: ${TYPE_RU[v.defect_type].toLowerCase()}. Это пропуск системы: кадр попадёт в примеры для дообучения модели.`

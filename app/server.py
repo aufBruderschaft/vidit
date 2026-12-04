@@ -65,8 +65,9 @@ def make_ticket(cam, number):
         "created_at": now(),
         "object": cam.get("group"),
         "camera_id": cam["camera_id"],
-        "fault": "; ".join(TYPE_RU.get(d["type"], d["type"]) for d in cam["defects"]) or "не указано",
-        "work": main["action"] if main else "осмотр",
+        "fault": "; ".join(TYPE_RU.get(d["type"], d["type"]) for d in cam["defects"])
+                 or ("нет данных с камеры" if cam.get("status") == "unknown" else "не указано"),
+        "work": main["action"] if main else ("проверить канал связи и питание камеры" if cam.get("status") == "unknown" else "осмотр"),
         "method": "удалённо, без выезда" if remote else "выезд бригады",
         "onvif": main.get("onvif") if remote else None,
         "priority": "высокий" if high else "обычный",

@@ -15,8 +15,13 @@ import argparse
 import json
 from pathlib import Path
 
+import sys
+
 import cv2
 import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from layer_a import crispness  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -41,6 +46,13 @@ REASONS = {"f_too_dark": "очень тёмный кадр", "f_low_contrast": "
            "f_blur": "мало резкости", "f_letterbox": "чёрные поля по краям"}
 SUSPECT_FROM = 0.7         # модель не уверена до тревоги, но выше этого — «на проверку»
 
+# Дефекты, которые размывают картинку. Модель по одному кадру может занизить их силу и уверенность
+# (так было: кадр в каплях почти пустой, а «видимость 93»). Поэтому проверяем вторым, независимым
+# измерением — чёткостью краёв (layer_a.crispness). Совпали оба сигнала -> дефект подтверждён.
+BLUR_LIKE = {"blur", "dirt", "droplets_frost", "low_res_stream"}
+CRISP_MUDDY = 0.15         # ниже — края размыты по всему кадру (норма обычно 0.3-0.7)
+CRISP_BLIND = 0.07         # ниже — почти ничего не видно
+
 
 def defect(kind, severity, confidence, source, area_pct=100.0):
     action, remote, onvif = DEFECTS[kind]
@@ -48,8 +60,9 @@ def defect(kind, severity, confidence, source, area_pct=100.0):
             "remote_fixable": remote, "onvif": onvif, "confidence": round(float(confidence), 2), "source": source}
 
 
-def camera_defects(a, m, rejected):
-    """a — строка слоя А, m — строка модели (или None), rejected — оператор сказал «норма»."""
+def camera_defects(a, m, rejected, crisp=None):
+    """a — строка слоя А, m — строка модели (или None), rejected — оператор сказал «норма»,
+    crisp — чёткость краёв кадра (None, если не посчитана)."""
     found = []
     # 1) жёсткие правила: такие кадры модель может не знать, а правило не ошибается
     if a.brightness < 8:
@@ -59,7 +72,12 @@ def camera_defects(a, m, rejected):
     if a.light == "day" and bool(a.is_ir):
         found.append(defect("ir_stuck", 3, 0.6, "rule"))
     # 2) модель
-    if m is not None:
+    muddy = crisp is not None and crisp < CRISP_MUDDY
+    if m is not None and m.p_defect > 0.5 and m.top_defect in BLUR_LIKE and muddy:
+        # модель подозревает муть + края размыты по всему кадру -> подтверждённый дефект, а не «на проверку»
+        sev = max(int(m.severity), 5 if crisp < CRISP_BLIND else 4)
+        found.append(defect(m.top_defect, sev, max(float(m.p_defect), 0.8), "model+crisp"))
+    elif m is not None:
         if m.alarm:
             found.append(defect(m.top_defect, m.severity, m.p_defect, "model"))
         elif m.p_defect > SUSPECT_FROM and not rejected:
@@ -76,6 +94,26 @@ def camera_defects(a, m, rejected):
         if d["type"] not in best or d["confidence"] > best[d["type"]]["confidence"]:
             best[d["type"]] = d
     return sorted(best.values(), key=lambda d: -d["confidence"])
+
+
+def crisp_of(a, frame_path):
+    """Чёткость краёв: из слоя А, а если там ещё нет колонки — по кадру-доказательству (та же ширина 960)."""
+    if "crisp" in a and pd.notna(a.crisp):
+        return float(a.crisp)
+    bgr = cv2.imread(str(frame_path))
+    return None if bgr is None else crispness(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
+
+
+def jpeg_complete(path):
+    """Файл кадра дописан до конца (есть маркер конца JPEG FFD9)? Обрезанный файл даёт серое поле вместо картинки."""
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, 2)
+            fh.seek(max(0, fh.tell() - 256))
+            tail = fh.read().rstrip(b"\x00")
+        return tail.endswith(b"\xff\xd9")
+    except OSError:
+        return False
 
 
 def score_and_status(defects):
@@ -110,10 +148,13 @@ def main():
     for cam, a in la.iterrows():
         safe = cam.replace("#", "_")                 # «#» в адресе браузер считает якорем — в имени файла заменяем
         m = model.loc[cam] if model is not None and cam in model.index else None
-        if bool(a.unreadable):
+        note = None
+        if bool(a.unreadable) or not jpeg_complete(Path(args.raw_dir) / a.path):
+            # не дефект камеры, а отсутствие данных: судить по такому кадру нельзя
             defects, score, status = [], 0, "unknown"
+            note = "от камеры пришёл повреждённый кадр (файл обрезан), судить о камере нельзя: проверить канал связи"
         else:
-            defects = camera_defects(a, m, cam in rejected)
+            defects = camera_defects(a, m, cam in rejected, crisp_of(a, frames / f"{safe}.jpg"))
             score, status = score_and_status(defects)
         if not args.no_frames and not (frames / f"{safe}.jpg").exists():
             bgr = cv2.imread(str(Path(args.raw_dir) / a.path))
@@ -128,6 +169,7 @@ def main():
             "lat": None, "lon": None,                # координат в данных нет — заглушка до реестра камер
             "score": score, "status": status, "defects": defects,
             "operator_verdict": "normal" if cam in rejected else None,
+            "note": note,
             "evidence_frame": f"frames/{safe}.jpg", "reference_frame": None,
         })
 
