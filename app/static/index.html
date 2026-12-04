@@ -95,6 +95,10 @@ kbd{font-family:var(--mono);font-size:11px;line-height:1;padding:3px 5px;border-
 
 .abar{display:flex;align-items:center;gap:20px;padding:14px 2px 0}
 .explain{flex:1;color:var(--text-2);max-width:80ch}
+.ask{display:flex;gap:8px;margin-top:14px;max-width:80ch}
+.ask input{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--text);font:inherit;font-size:13.5px}
+.ask input:focus{outline:none;border-color:var(--text-2)}
+.answer{margin:10px 0 0;max-width:80ch;color:var(--text);font-size:14px;line-height:1.5;white-space:pre-wrap}
 .btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .btn{display:inline-flex;align-items:center;border-radius:8px;padding:8px 12px;font-weight:500;white-space:nowrap}
 .btn.primary{background:var(--text);color:var(--bg)}
@@ -334,9 +338,12 @@ function renderDetail(){
       ${v?`<span class="tag">${TAG[v.verdict]}</span>`:""}</div>
     <div class="frame vf" style="--st:${ST[status]}"><img src="/${esc(c.evidence_frame)}" alt="Кадр камеры ${esc(c.camera_id)}">${CORNERS}
       <div class="pill"><b>${STATUS_RU[status]}</b><span>${esc(reason)}</span></div></div>
-    <div class="abar"><p class="explain">${esc(rep ? `Проверки проблем не нашли, оператор отметил: ${TYPE_RU[v.defect_type].toLowerCase()}. Это пропуск системы — кадр уйдёт в примеры для дообучения.` : explain(c))}${
+    <div class="abar"><p class="explain">${esc(rep ? `Проверки проблем не нашли, оператор отметил: ${TYPE_RU[v.defect_type].toLowerCase()}. Это пропуск системы — кадр уйдёт в примеры для дообучения.` : c.assistant || explain(c))}${
       !rep && c.assistant ? `<br><span style="font-size:12.5px;color:var(--muted)">Пояснение написал локальный помощник (${esc(c.assistant_model)}). Решение — за вами.</span>` : ""}</p>
       <div class="btns">${buttons}</div></div>
+    ${LLM && (c.defects.length || c.status==="unknown") ? `<form class="ask" id="ask"><input id="ask-q" maxlength="300" autocomplete="off" aria-label="Вопрос помощнику"
+        placeholder="Спросить помощника про эту камеру: например, почему нужен выезд?"><button class="btn ghost" type="submit">Спросить</button></form>
+      <p class="answer" id="ask-a" hidden></p>` : ""}
     ${v ? "" : `<div class="chooser" id="chooser" hidden><p>Что не так на кадре?</p><div class="chips">${REPORTABLE.map(t=>`<button class="chip" data-type="${t}">${TYPE_RU[t]}</button>`).join("")}</div></div>`}
     <div class="more"><div><h3>Что найдено</h3>${faults}</div><div><h3>Что сделать</h3>${acts}${v?.ticket ? ticketHtml(v.ticket) : ""}</div></div>`;
   $("#ok")?.addEventListener("click", ()=>decide("confirm"));
@@ -346,6 +353,13 @@ function renderDetail(){
   $("#rep")?.addEventListener("click", ()=>{ const ch=$("#chooser"); ch.hidden=!ch.hidden; if(!ch.hidden) ch.querySelector(".chip").focus(); });
   document.querySelectorAll("#chooser .chip").forEach(b=>b.onclick=()=>decide("report", b.dataset.type));
   $("#copy")?.addEventListener("click", ()=>{ navigator.clipboard.writeText(ticketText(v.ticket)); toast("Текст заявки скопирован"); });
+  $("#ask")?.addEventListener("submit", async e=>{ e.preventDefault();
+    const q=$("#ask-q").value.trim(), a=$("#ask-a"), btn=$("#ask button"); if(!q) return;
+    a.hidden=false; a.textContent="Помощник отвечает…"; btn.disabled=true;
+    try{ const r=await fetch(`/api/camera/${encodeURIComponent(c.camera_id)}/ask`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({question:q})});
+      const j=await r.json(); a.textContent = r.ok ? j.answer : (j.detail || "Помощник не ответил"); }
+    catch(err){ a.textContent="Помощник не ответил: "+err.message; }
+    btn.disabled=false; });
 }
 const actHtml = (cmd, how, what) => `<div class="act"><div class="how">${esc(how)}</div><div class="what">${esc(what)}</div>${cmd?`<div class="cmd">ONVIF: ${esc(cmd)}</div>`:""}</div>`;
 const ticketRows = t => [["Номер",t.number],["Создана",when(t.created_at)],["Объект",t.object],["Камера",t.camera_id],["Неисправность",t.fault],
@@ -415,7 +429,7 @@ const brightShare = g => { let n=0; for(let i=0;i<g.length;i+=3) if(g[i]>245) n+
 function judge(g, sh){
   const bright=mean(g); if(!LV.ref) return {bright};
   // зависание: кадр не меняется ни на пиксель ~4 секунды (у живой камеры всегда есть шум матрицы)
-  if(LV.prevG){ let d=0; for(let i=0;i<g.length;i+=11) d+=Math.abs(g[i]-LV.prevG[i]); LV.still = d/(g.length/11) < 0.15 ? (LV.still||0)+1 : 0; }
+  if(LV.prevG){ let d=0; for(let i=0;i<g.length;i+=11) d+=Math.abs(g[i]-LV.prevG[i]); LV.still = d/(g.length/11) < 0.03 ? (LV.still||0)+1 : 0; }   // 0.03 — кадры практически идентичны; у живой вебки шум больше даже в статичной сцене
   LV.prevG=g;
   if(LV.still>=12) return {status:"red", reason:"изображение зависло: кадр не меняется несколько секунд", lost:[], bright};
   const glare=brightShare(g);
@@ -541,6 +555,9 @@ try{ setTheme(localStorage.getItem("vidit-theme") || "dark"); }catch(e){ setThem
 if(new URLSearchParams(location.search).has("open")) document.querySelector('.tab[data-view=open]').hidden=false;
 
 (async()=>{ S.cams = await (await fetch("/api/cameras")).json(); setView("queue"); })();
+// есть ли локальный помощник (Ollama); если нет — поле вопроса просто не показываем
+var LLM=null;   // var, а не let: renderDetail может обратиться к LLM до этой строки
+fetch("/api/assistant").then(r=>r.json()).then(j=>{ LLM=j.model; if(LLM && S.cams?.length && S.view!=="live" && S.view!=="open") renderDetail(); }).catch(()=>{});
 </script>
 </body>
 </html>

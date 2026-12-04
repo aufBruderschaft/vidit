@@ -45,15 +45,36 @@ def facts(c):
     for d in c["defects"]:
         s = (f"Найдено: {TYPE_RU.get(d['type'], d['type'])}; сила {d['severity']} из 5; уверенность {round(d['confidence'] * 100)}%; "
              f"кто нашёл: {SOURCE_RU.get(d['source'], d['source'])}; действие: {d['action']}; "
-             f"{'можно попробовать удалённо, команда ' + d['onvif'] if d['remote_fixable'] and d.get('onvif') else 'нужен выезд или осмотр'}")
+             + ("" if d["type"] == "check" else  # «проверить глазами» — не повод сразу ехать
+                f"{'можно попробовать удалённо, команда ' + d['onvif'] if d['remote_fixable'] and d.get('onvif') else 'нужен выезд или осмотр'}"))
+        s = s.rstrip("; ")
         if d.get("reasons"):
             s += f"; признаки: {', '.join(d['reasons'])}"
         lines.append(s)
-    return "\n".join(lines) + "\n\nНапиши: что не так на кадре и насколько уверена система, что оператору проверить глазами, что сделать."
+    return "\n".join(lines)
+
+
+TASK = ("\n\nНапиши ровно три коротких предложения: 1) что не так на кадре и насколько уверена система; "
+        "2) что оператору проверить глазами на кадре; 3) что сделать — действие из фактов и нужен ли выезд. "
+        "Не повторяй номер камеры, дату и время — они уже на экране.")
+
+
+def pick_model(want="auto", timeout=5):
+    """Имя модели в Ollama: заданное или первая установленная (сначала gemma, потом qwen)."""
+    tags = json.loads(urllib.request.urlopen(f"{OLLAMA}/api/tags", timeout=timeout).read())
+    have = [m["name"] for m in tags.get("models", [])]
+    if not have:
+        raise RuntimeError("в Ollama нет ни одной модели (например: ollama pull gemma3n:e2b)")
+    if want != "auto":
+        if want not in have:
+            raise RuntimeError(f"модели {want} нет, есть: {have}")
+        return want
+    return ([m for m in have if m.startswith("gemma")] or [m for m in have if m.startswith("qwen")] or have)[0]
 
 
 def ask(model, prompt, timeout=120):
-    body = json.dumps({"model": model, "system": SYSTEM, "prompt": prompt, "stream": False,
+    # keep_alive: модель остаётся в памяти 30 минут, чтобы живые вопросы на демо не ждали загрузки
+    body = json.dumps({"model": model, "system": SYSTEM, "prompt": prompt, "stream": False, "keep_alive": "30m",
                        "options": {"temperature": 0.2, "num_predict": 300}}).encode()
     req = urllib.request.Request(f"{OLLAMA}/api/generate", data=body, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -71,29 +92,20 @@ def main():
     if args.limit:
         cams = cams[:args.limit]
     if args.dry_run:
-        print(SYSTEM, "\n---\n", facts(cams[0]))
+        print(SYSTEM, "\n---\n", facts(cams[0]) + TASK)
         return
     try:
-        tags = json.loads(urllib.request.urlopen(f"{OLLAMA}/api/tags", timeout=5).read())
-        have = [m["name"] for m in tags.get("models", [])]
+        args.model = pick_model(args.model)
     except Exception as e:
-        raise SystemExit(f"Ollama не отвечает на {OLLAMA}: {e}. Запустите `ollama serve`.")
-    if not have:
-        raise SystemExit("В Ollama нет ни одной модели. Скачайте, например: ollama pull gemma3n:e2b")
-    if args.model == "auto":
-        # предпочитаем gemma (хорошо пишет по-русски), иначе qwen, иначе что есть
-        pick = [m for m in have if m.startswith("gemma")] or [m for m in have if m.startswith("qwen")] or have
-        args.model = pick[0]
-        print("модель:", args.model)
-    elif args.model not in have:
-        raise SystemExit(f"Модели {args.model} нет. Есть: {have}")
+        raise SystemExit(f"Ollama ({OLLAMA}): {e}. Запущена ли Ollama?")
+    print("модель:", args.model)
 
     out_path = DATA / "assistant.json"
     out = json.loads(out_path.read_text(encoding="utf-8")) if out_path.exists() else {}
     t0 = time.time()
     for i, c in enumerate(cams, 1):
         try:
-            text = ask(args.model, facts(c))
+            text = ask(args.model, facts(c) + TASK)
             out[c["camera_id"]] = {"text": text, "model": args.model, "status": c["status"],
                                    "defects": [d["type"] for d in c["defects"]]}
             out_path.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")

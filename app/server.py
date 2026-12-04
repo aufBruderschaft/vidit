@@ -120,6 +120,50 @@ def cameras():
     return out
 
 
+import assistant as helper  # noqa: E402  (src/ уже в sys.path)
+
+LLM = {"model": None, "checked": 0.0}
+
+
+def llm_model():
+    """Какая модель доступна в Ollama; проверяем не чаще раза в 30 секунд."""
+    if time.time() - LLM["checked"] > 30:
+        LLM["checked"] = time.time()
+        try:
+            LLM["model"] = helper.pick_model("auto", timeout=2)
+        except Exception:
+            LLM["model"] = None
+    return LLM["model"]
+
+
+@app.get("/api/assistant")
+def assistant_status():
+    return {"model": llm_model()}
+
+
+class Question(BaseModel):
+    question: str
+
+
+@app.post("/api/camera/{camera_id}/ask")
+def ask_assistant(camera_id: str, body: Question):
+    c = next((x for x in load_findings() if x["camera_id"] == camera_id), None)
+    if c is None:
+        raise HTTPException(404, "нет такой камеры")
+    q = body.question.strip()[:300]
+    if not q:
+        raise HTTPException(400, "пустой вопрос")
+    model = llm_model()
+    if not model:
+        raise HTTPException(503, "Помощник недоступен: запустите Ollama на этом компьютере")
+    # модель видит только факты этой камеры и вопрос; кадр ей не передаём
+    prompt = helper.facts(c) + f"\n\nВопрос оператора: {q}\nОтветь коротко, 1–3 предложения, только по фактам выше. Если в фактах ответа нет — так и скажи."
+    try:
+        return {"answer": helper.ask(model, prompt, timeout=40), "model": model}
+    except Exception as e:
+        raise HTTPException(504, f"Помощник не ответил: {e}")
+
+
 class Verdict(BaseModel):
     verdict: str                      # confirm | reject | report | reset
     note: str = ""
