@@ -1,0 +1,145 @@
+"""Сборка data/findings.json — единственный файл, который читает интерфейс.
+
+Собираем по каждой камере:
+  1) жёсткие правила слоя А (почти чёрный кадр, нет сигнала, зависание, днём в ИК, кадр не читается);
+  2) тревоги модели (src/model.py): тип, сила, уверенность;
+  3) мягкие флаги слоя А, не подтверждённые моделью -> «на проверку оператору» (низкая уверенность);
+  4) обратная связь оператора (data/operator_feedback.csv): «это норма» -> мягкие флаги камеры больше не показываем.
+Каждый дефект получает действие из словаря: удалённо (ONVIF) или выезд.
+
+Запуск:
+    python src/findings.py "<папка части>" --part 4            # + кадры-доказательства в data/frames/
+Результат: data/findings.json
+"""
+import argparse
+import json
+from pathlib import Path
+
+import cv2
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "data"
+
+# тип дефекта -> (действие, можно ли удалённо, ONVIF-команда или None)
+DEFECTS = {
+    "no_signal": ("проверить питание и канал связи", False, None),
+    "frozen": ("перезагрузить камеру", True, "SystemReboot"),
+    "too_dark": ("проверить ИК-подсветку / освещение", False, None),
+    "overexposed": ("настроить экспозицию / WDR", True, "SetImagingSettings: Exposure, WideDynamicRange"),
+    "blur": ("запустить автофокус; не помогло — навести фокус на месте", True, "Imaging Move: AutoFocus"),
+    "dirt": ("почистить объектив / купол", False, None),
+    "droplets_frost": ("включить дворник / обогрев; не помогло — выезд", True, "SendAuxiliaryCommand: tt:Wiper|On"),
+    "low_res_stream": ("переключить на основной поток", True, "Media: основной профиль потока"),
+    "ir_stuck": ("вернуть ИК-фильтр в режим «авто»", True, "SetImagingSettings: IrCutFilter=AUTO"),
+    "branches": ("обрезать ветки", False, None),
+    "shift": ("вернуть ракурс / пресет", True, "PTZ GotoPreset / GotoHomePosition"),
+    "check": ("посмотреть оператору: кадр подозрительный", False, None),
+}
+SOFT_FLAGS = ["f_too_dark", "f_low_contrast", "f_blur", "f_letterbox"]
+REASONS = {"f_too_dark": "очень тёмный кадр", "f_low_contrast": "низкий контраст",
+           "f_blur": "мало резкости", "f_letterbox": "чёрные поля по краям"}
+SUSPECT_FROM = 0.7         # модель не уверена до тревоги, но выше этого — «на проверку»
+
+
+def defect(kind, severity, confidence, source, area_pct=100.0):
+    action, remote, onvif = DEFECTS[kind]
+    return {"type": kind, "severity": int(severity), "area_pct": area_pct, "action": action,
+            "remote_fixable": remote, "onvif": onvif, "confidence": round(float(confidence), 2), "source": source}
+
+
+def camera_defects(a, m, rejected):
+    """a — строка слоя А, m — строка модели (или None), rejected — оператор сказал «норма»."""
+    found = []
+    # 1) жёсткие правила: такие кадры модель может не знать, а правило не ошибается
+    if a.brightness < 8:
+        found.append(defect("no_signal", 5, 0.9, "rule") if a.contrast < 5 else defect("too_dark", 5, 0.85, "rule"))
+    if bool(a.get("frozen", False)):
+        found.append(defect("frozen", 4, 0.9, "rule"))
+    if a.light == "day" and bool(a.is_ir):
+        found.append(defect("ir_stuck", 3, 0.6, "rule"))
+    # 2) модель
+    if m is not None:
+        if m.alarm:
+            found.append(defect(m.top_defect, m.severity, m.p_defect, "model"))
+        elif m.p_defect > SUSPECT_FROM and not rejected:
+            found.append(defect(m.top_defect, max(1, m.severity - 1), m.p_defect * 0.6, "model"))
+    # 3) мягкие флаги слоя А -> одна запись «посмотреть оператору» с причинами (если оператор ещё не отклонил)
+    reasons = [REASONS[f] for f in SOFT_FLAGS if bool(a.get(f, False))]
+    if reasons and not rejected and not any(d["confidence"] >= 0.8 for d in found):
+        d = defect("check", 2, 0.35, "rule")
+        d["reasons"] = reasons
+        found.append(d)
+    # один тип — одна запись, с максимальной уверенностью
+    best = {}
+    for d in found:
+        if d["type"] not in best or d["confidence"] > best[d["type"]]["confidence"]:
+            best[d["type"]] = d
+    return sorted(best.values(), key=lambda d: -d["confidence"])
+
+
+def score_and_status(defects):
+    score = 100.0
+    for d in defects:
+        score *= max(0.0, 1 - 0.17 * d["severity"] * d["confidence"])
+    if any(d["confidence"] >= 0.8 and d["severity"] >= 3 for d in defects):
+        status = "red"
+    elif defects:
+        status = "yellow"
+    else:
+        status = "green"
+    return int(round(score)), status
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("raw_dir")
+    ap.add_argument("--part", type=int, required=True)
+    ap.add_argument("--no-frames", action="store_true", help="не выгружать кадры-доказательства")
+    args = ap.parse_args()
+
+    la = pd.read_csv(DATA / f"layer_a_part{args.part}.csv").set_index("camera_id")
+    mp = DATA / f"model_part{args.part}.csv"
+    model = pd.read_csv(mp).set_index("camera_id") if mp.exists() else None
+    fb = DATA / "operator_feedback.csv"
+    rejected = set(pd.read_csv(fb).query("verdict == 'normal'").camera_id) if fb.exists() else set()
+    frames = DATA / "frames"
+    frames.mkdir(exist_ok=True)
+
+    out = []
+    for cam, a in la.iterrows():
+        safe = cam.replace("#", "_")                 # «#» в адресе браузер считает якорем — в имени файла заменяем
+        m = model.loc[cam] if model is not None and cam in model.index else None
+        if bool(a.unreadable):
+            defects, score, status = [], 0, "unknown"
+        else:
+            defects = camera_defects(a, m, cam in rejected)
+            score, status = score_and_status(defects)
+        if not args.no_frames and not (frames / f"{safe}.jpg").exists():
+            bgr = cv2.imread(str(Path(args.raw_dir) / a.path))
+            if bgr is not None:
+                h, w = bgr.shape[:2]
+                cv2.imwrite(str(frames / f"{safe}.jpg"), cv2.resize(bgr, (960, int(h * 960 / w)), interpolation=cv2.INTER_AREA),
+                            [cv2.IMWRITE_JPEG_QUALITY, 82])
+        out.append({
+            "camera_id": cam, "group": a.group if "group" in a else cam.split("#")[0],
+            "checked_at": a.mtime, "light": a.light,
+            "is_outdoor": None if m is None else bool(m.p_outdoor > 0.5),
+            "lat": None, "lon": None,                # координат в данных нет — заглушка до реестра камер
+            "score": score, "status": status, "defects": defects,
+            "operator_verdict": "normal" if cam in rejected else None,
+            "evidence_frame": f"frames/{safe}.jpg", "reference_frame": None,
+        })
+
+    order = {"red": 0, "yellow": 1, "unknown": 2, "green": 3}
+    out.sort(key=lambda r: (order[r["status"]], r["score"]))
+    (DATA / "findings.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    st = pd.Series([r["status"] for r in out]).value_counts().to_dict()
+    print(f"data/findings.json: {len(out)} камер, статусы {st}")
+    for r in out[:15]:
+        print(f"  {r['status']:6s} {r['score']:3d} {r['camera_id']:20s} " +
+              ", ".join(f"{d['type']}({d['severity']},{d['confidence']},{d['source']})" for d in r["defects"]))
+
+
+if __name__ == "__main__":
+    main()
