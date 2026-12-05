@@ -197,8 +197,37 @@ def build_month_sample(total, existing_ids):
             "by_type": sorted(types, key=lambda t: -t["days"]), "who": who, "problem_cams": cams}
 
 
+def build_learning():
+    """Вкладка «Дообучение»: сколько примеров собрал оператор и как прошли проверку версии модели (из отчётов обучения)."""
+    import re
+    fb = []
+    p = DATA / "operator_feedback.csv"
+    if p.exists():
+        with p.open(encoding="utf-8", newline="") as fh:
+            fb = list(csv.DictReader(fh))
+    models = []
+    for tag, name, state, note, why in (
+            ("", "v2", "в работе", "часть 4: синтетика + трудные нормы", "работает с первого дня; проверена глазами на части 4"),
+            ("_v3", "v3", "не поставлена", "ночное дообучение: части 1–4, в 4 раза больше камер",
+             "на трудных нормах и на кадрах части 4, проверенных глазами, ошибается чаще v2 — правило «не хуже прежней» не пройдено")):
+        f = DATA / f"model_report{tag}.txt"
+        if not f.exists():
+            continue
+        t = f.read_text(encoding="utf-8")
+        g = lambda pat: (re.search(pat, t).group(1) if re.search(pat, t) else None)  # noqa: E731
+        models.append({"name": name, "state": state, "note": note, "why": why,
+                       "train": g(r"обучение (\d+)"), "test": g(r"проверка (\d+)"),
+                       "fp": g(r"ЛОЖНЫЕ ТРЕВОГИ[^:]*: ([\d.]+)%"), "hard": g(r"трудных нормах[^:]*: [\d.]+% \((\d+ из \d+)\)"),
+                       "type": g(r"ТИП верный[^:]*: ([\d.]+)%")})
+    return {"normal": sum(r["verdict"] == "normal" for r in fb), "defect": sum(r["verdict"].startswith("defect:") for r in fb),
+            "by_operator": sum((r.get("by") or "").startswith("оператор") for r in fb),
+            "by_eye": sum((r.get("by") or "").startswith("проверка глазами") for r in fb), "total": len(fb),
+            "next_at": 50, "models": models}
+
+
 def write_stats():
     st = build_stats()
+    st["learning"] = build_learning()
     ids = {c["camera_id"] for c in read_json(DATA / "findings.json", [])}
     st["month_sample"] = build_month_sample(st["total"], ids)
     write("stats.json", st)
