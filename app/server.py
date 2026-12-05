@@ -238,8 +238,11 @@ def cameras():
         refresh_report()
     ap = DATA / "assistant.json"
     helper = json.loads(ap.read_text(encoding="utf-8")) if ap.exists() else {}
+    refs = load_refs()
     for c in out:
         c["verdict"] = v.get(c["camera_id"])
+        if refs.get(c["camera_id"]):
+            c["reference"] = refs[c["camera_id"]]
         h = helper.get(c["camera_id"])
         # текст помощника показываем, только если он писался для тех же находок (после пересборки мог устареть)
         if h and h.get("text") and h.get("status") == c["status"] and h.get("defects") == [d["type"] for d in c["defects"]]:
@@ -498,6 +501,37 @@ def open_check(preset: str):
 
 app.mount("/frames", StaticFiles(directory=DATA / "frames"), name="frames")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+REFS = DATA / "references.json"     # эталон камеры: кадр, когда она точно видела нормально (из архива или назначен оператором)
+
+
+def load_refs():
+    return json.loads(REFS.read_text(encoding="utf-8")) if REFS.exists() else {}
+
+
+@app.post("/api/camera/{camera_id}/reference")
+def set_reference(camera_id: str):
+    """«Сделать эталоном»: текущий кадр исправной камеры становится эталоном — с ним сравниваются будущие тревоги."""
+    cams = {c["camera_id"]: c for c in load_findings()}
+    cam = cams.get(camera_id)
+    if not cam:
+        raise HTTPException(404, f"камеры {camera_id} нет в findings.json")
+    src = DATA / cam["evidence_frame"]
+    name = "ref_" + re.sub(r"[^\w-]+", "_", camera_id) + src.suffix
+    (DATA / "frames" / name).write_bytes(src.read_bytes())
+    refs = load_refs()
+    refs[camera_id] = {"frame": f"frames/{name}", "taken_at": cam.get("checked_at"), "set_at": now(), "by": "оператор"}
+    REFS.write_text(json.dumps(refs, ensure_ascii=False, indent=1), encoding="utf-8")
+    return refs[camera_id]
+
+
+@app.get("/api/export.xlsx")
+def export_xlsx():
+    """Отчёт в Excel: сводка, проблемные камеры, заявки, претензии подрядчику, журнал, месяц (пример). Считает src/export.py."""
+    import export                                    # noqa: PLC0415  (модуль из src/, путь добавлен выше)
+    return Response(export.build(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{export.filename()}"'})
 
 
 @app.get("/")

@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-from findings import CRITICAL, FAULTS, GROUP, OPERATOR, WHO_SHORT, catalog, recipient_of  # noqa: E402
+from findings import CITY, CONTRACTOR, CRITICAL, FAULTS, GROUP, OPERATOR, WHO_SHORT, catalog, recipient_of  # noqa: E402
 
 DATA = ROOT / "data"
 OUT = ROOT / "app" / "static" / "report"
@@ -134,8 +134,74 @@ def write(name, obj):
     (OUT / name).write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+# ---------- ПРИМЕРНЫЕ данные за месяц ----------
+# Показывают, как будет выглядеть отчёт, когда снимки пойдут каждый день. Цифры ПРИДУМАНЫ (фиксированный seed,
+# чтобы не менялись при каждом пересчёте). На сайте блок подписан «Примерные данные».
+# Когда появится история заявок за месяц — заменить на расчёт с тем же форматом и "sample": False.
+SAMPLE_TYPES = [  # (неисправность, заявок за месяц, среднее дней до устранения, кто устраняет)
+    ("no_signal", 38, 1.2, "contractor"), ("dirt", 46, 3.4, "contractor"), ("droplets_frost", 27, 2.1, "contractor"),
+    ("too_dark", 19, 2.8, "contractor"), ("blur", 14, 2.2, "contractor"), ("frozen", 12, 0.8, "contractor"),
+    ("branches", 9, 9.5, "city"), ("shift", 8, 1.5, "contractor"), ("cobweb", 7, 3.0, "contractor"),
+    ("stripes", 6, 1.9, "contractor")]
+SAMPLE_CAMS = [  # (объект, номер-заготовка, неисправность, поломок за месяц, дней простоя, что предлагает vidit)
+    ("NUM", 1188, "no_signal", 5, 6.5, "Каждый раз помогает перезагрузка, через неделю снова. Похоже на питание или кабель: "
+                                      "нужен выезд на замену блока питания, а не очередная перезагрузка."),
+    ("GUSEV", 61, "dirt", 4, 11.0, "Объектив грязнится примерно раз в неделю. Включить камеру в график плановой чистки."),
+    ("SKYANTARNIY", 340, "droplets_frost", 4, 9.0, "Купол запотевает после каждой холодной ночи: вероятно, разгерметизация. "
+                                                    "Заменить купол, а не протирать."),
+    ("NUM", 2207, "frozen", 6, 2.5, "Картинка зависает каждые 4–5 дней. Обновить прошивку камеры."),
+    ("LESNAYA3A", 71, "branches", 3, 17.0, "Ветку срезают, она снова закрывает обзор. Заявка в городскую службу на обрезку "
+                                          "дерева целиком или перенос камеры."),
+    ("POBEDI32", 41, "too_dark", 3, 8.0, "Ночью кадр чёрный: отказывает ИК-подсветка. Заменить подсветку или камеру."),
+    ("GVARDEISK", 90, "shift", 3, 3.0, "Обзор сбивается каждый раз в одну и ту же сторону. Проверить крепление, возможен вандализм."),
+    ("BAGRATIONOVSK", 80, "blur", 3, 6.0, "Фокус уходит снова после настройки. Заменить объектив."),
+]
+
+
+def build_month_sample(total, existing_ids):
+    import random
+    rnd = random.Random(20261130)
+    days = []
+    for d in range(1, 31):                       # ноябрь 2026
+        red = 2.1 - 0.8 * (d - 1) / 29 + rnd.uniform(-0.25, 0.25)        # подрядчик разбирает очередь — доля падает
+        yellow = 11.5 + rnd.uniform(-1.2, 1.2)
+        if d in (17, 18, 19):                    # холодные ночи: капли и иней на куполах
+            red, yellow = red + 0.5, yellow + 3.2
+        if d == 24:                              # отключение питания на одном объекте
+            red += 1.1
+        days.append({"day": f"2026-11-{d:02d}", "red": round(red / 100 * total), "yellow": round(yellow / 100 * total)})
+    types = [{"type": t, "fault": FAULTS[t], "tickets": n, "days": dd, "who": w} for t, n, dd, w in SAMPLE_TYPES]
+    sent = sum(t["tickets"] for t in types)
+    still_open = 25
+    avg = sum(t["tickets"] * t["days"] for t in types) / sent
+    by_who = {}
+    for t in types:
+        x = by_who.setdefault(t["who"], {"tickets": 0, "daysum": 0.0})
+        x["tickets"] += t["tickets"]
+        x["daysum"] += t["tickets"] * t["days"]
+    who = [{"who": WHO_SHORT[CITY if k == "city" else CONTRACTOR], "tickets": x["tickets"],
+            "days": round(x["daysum"] / x["tickets"], 1)} for k, x in by_who.items()]
+    cams = []
+    for group, num, t, times, down, advice in SAMPLE_CAMS:
+        n = num
+        while True:                              # номер-заготовка не должен совпасть с настоящей камерой
+            cid = str(n) if group == "NUM" else f"{group}#{n}"
+            if cid not in existing_ids:
+                break
+            n += 1
+        cams.append({"camera_id": cid, "group": "" if group == "NUM" else group, "fault": FAULTS[t], "times": times,
+                     "down_days": down, "advice": advice})
+    return {"sample": True, "month": "ноябрь 2026", "total": total, "days": days,
+            "tickets": {"sent": sent, "closed": sent - still_open, "open": still_open, "avg_days": round(avg, 1),
+                        "overdue": 14, "repeat_cams": 11, "downtime_cam_days": round(sum(t["tickets"] * t["days"] for t in types))},
+            "by_type": sorted(types, key=lambda t: -t["days"]), "who": who, "problem_cams": cams}
+
+
 def write_stats():
-    write("stats.json", build_stats())
+    st = build_stats()
+    ids = {c["camera_id"] for c in read_json(DATA / "findings.json", [])}
+    st["month_sample"] = build_month_sample(st["total"], ids)
+    write("stats.json", st)
 
 
 def main():

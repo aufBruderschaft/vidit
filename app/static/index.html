@@ -11,6 +11,7 @@
 /* vidit: монохромный интерфейс. Цвет есть только у уголков видоискателя — это и есть статус камеры:
    красный — не видит, жёлтый — под вопросом, зелёный — видит, серый — нет данных. */
 :root{
+  --VH:calc(100vh / var(--vz,1));   /* высота окна с поправкой на масштаб сайта (см. fixVh в скрипте) */
   --bg:#08090a; --panel:#0e0f11; --raise:#15161a; --line:rgba(255,255,255,.12); --line-2:rgba(255,255,255,.2);
   --text:#f4f4f6; --text-2:#c8c8cf; --muted:#9e9ea7;
   --red:#ff5f57; --yellow:#febc2e; --green:#28c840; --none:#74747c;   /* три «светофора» — и больше цветов нет */
@@ -29,13 +30,17 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 a{color:inherit}
 :focus-visible{outline:1px solid var(--text);outline-offset:2px;border-radius:6px}
 [hidden]{display:none!important}
+@media (min-width:1200px){html{zoom:1.2}}   /* масштаб сайта по умолчанию — 120% (на телефоне и узких экранах — 100%) */
 kbd{font-family:var(--mono);font-size:11px;line-height:1;padding:3px 5px;border-radius:4px;border:1px solid var(--line-2);color:var(--text-2);margin-left:8px}
 
 /* шапка */
 .hdr{height:var(--hdr);display:flex;align-items:center;gap:28px;padding:0 18px;border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:10}
-.logo{display:flex;align-items:center;gap:9px;font-weight:600;font-size:15px;letter-spacing:-.02em}
-.logo i{position:relative;width:16px;height:16px;display:block}
-.logo i::before,.logo i::after{content:"";position:absolute;width:7px;height:7px;border:2px solid var(--text)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;letter-spacing:-.02em}
+.logo i{position:relative;width:20px;height:20px;display:block;   /* рамки видоискателя + объектив в центре и красная точка «идёт запись» */
+  background:radial-gradient(circle at 50% 50%, var(--text) 0 1.3px, transparent 1.7px),
+    radial-gradient(circle at 50% 50%, transparent 0 4.3px, var(--text) 4.5px 5.4px, transparent 5.8px),
+    radial-gradient(circle at 15.8px 4.2px, var(--red) 0 1.4px, transparent 1.9px)}
+.logo i::before,.logo i::after{content:"";position:absolute;width:9px;height:9px;border:2px solid var(--text)}
 .logo i::before{top:0;left:0;border-right:0;border-bottom:0}.logo i::after{bottom:0;right:0;border-left:0;border-top:0}
 .nav{display:flex;gap:4px}
 .tab{padding:6px 10px;border-radius:6px;color:var(--text-2);font-weight:500}
@@ -43,6 +48,12 @@ kbd{font-family:var(--mono);font-size:11px;line-height:1;padding:3px 5px;border-
 .tab[aria-current=true]{color:var(--text);background:var(--raise)}
 .hstats{margin-left:auto;display:flex;gap:18px;font-size:13px;color:var(--muted)}
 .hstats b{color:var(--text);font-weight:600;margin-right:5px}
+/* при масштабе 120% шапке тесно: подписи не переносим, лишние счётчики прячем по ширине самой шапки */
+.tab,.hstats span,.search,.theme{white-space:nowrap}
+.hdr{container-type:inline-size}
+@container (max-width:1520px){.hstats span:nth-child(n+4){display:none}}
+@container (max-width:1330px){.hstats span:nth-child(n+3){display:none}}
+@container (max-width:1180px){.hstats{display:none}.search{margin-left:auto}}
 .search{display:flex;align-items:center;gap:8px;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:5px 8px 5px 10px;font-size:13px}
 .search:hover{border-color:var(--line-2);color:var(--text-2)}
 .search kbd{margin-left:14px}
@@ -50,9 +61,14 @@ kbd{font-family:var(--mono);font-size:11px;line-height:1;padding:3px 5px;border-
 .theme:hover{color:var(--text);border-color:var(--line-2)}
 
 /* список + карточка */
-.split{display:grid;grid-template-columns:330px 1fr;height:calc(100vh - var(--hdr))}
+.split{display:grid;grid-template-columns:330px 1fr;height:calc(var(--VH) - var(--hdr))}
 .side{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:var(--panel)}
 .filters{display:flex;flex-wrap:wrap;gap:4px;padding:10px;border-bottom:1px solid var(--line)}
+.qseg{margin:0;display:flex;width:100%}.qseg button{flex:1 1 auto;padding:5px 6px;font-size:13.5px;white-space:nowrap}.qseg i{font-style:normal;color:var(--muted)}
+.qst{display:flex;flex-wrap:wrap;gap:2px 4px;margin-top:6px;width:100%}
+.qst button{font-size:12.5px;color:var(--text-2);padding:3px 6px;border-radius:6px;white-space:nowrap}
+.qst button i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.qst button[aria-pressed=true]{background:var(--raise);color:var(--text);box-shadow:inset 0 0 0 1px var(--line-2)}.qst button:hover{color:var(--text)}
 .chip{padding:4px 9px;border-radius:6px;font-size:13px;color:var(--text-2)}
 .chip:hover{color:var(--text);background:var(--raise)}
 .chip[aria-pressed=true]{color:var(--text);background:var(--raise);box-shadow:inset 0 0 0 1px var(--line-2)}
@@ -80,12 +96,14 @@ kbd{font-family:var(--mono);font-size:11px;line-height:1;padding:3px 5px;border-
 .thumb img{width:100%;height:100%;object-fit:cover;display:block;opacity:.85}
 
 .detail{overflow:auto;min-height:0;padding:16px 24px 40px}
+.detail{container-type:inline-size}
 .dhead{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .dhead h1{font-family:var(--mono);font-size:18px;font-weight:600;letter-spacing:-.02em}
 .dhead p{color:var(--muted)}
 .tag{margin-left:auto;font-size:12.5px;color:var(--text-2);border:1px solid var(--line-2);border-radius:999px;padding:2px 10px}
-.frame{background:#000;border-radius:10px;height:calc(100vh - var(--hdr) - 196px);min-height:320px;display:grid;place-items:center;overflow:hidden;
-  --cs:56px;--cw:5px;--ci:12px;box-shadow:inset 0 0 0 1px var(--line)}
+.frame{background:#000;border-radius:10px;height:calc(var(--VH) - var(--hdr) - 196px);min-height:320px;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;overflow:hidden;
+  --cs:56px;--cw:5px;--ci:12px;box-shadow:inset 0 0 0 1px var(--line);
+  padding:calc(var(--ci) + var(--cw) + 8px)}  /* кадр всегда внутри уголков: они стоят в этом поле */
 .frame img,.frame canvas{max-width:100%;max-height:100%;object-fit:contain;display:block}
 .pill{position:absolute;top:22px;left:66px;display:flex;align-items:baseline;gap:8px;background:rgba(8,9,10,.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
   border:1px solid var(--line-2);border-radius:8px;padding:6px 12px;max-width:calc(100% - 132px)}
@@ -100,7 +118,9 @@ kbd{font-family:var(--mono);font-size:11px;line-height:1;padding:3px 5px;border-
 .ask input:focus{outline:none;border-color:var(--text-2)}
 .answer{margin:10px 0 0;max-width:80ch;color:var(--text);font-size:14px;line-height:1.5;white-space:pre-wrap}
 .btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+@container (max-width:1000px){.abar{flex-direction:column-reverse;align-items:flex-start;gap:12px}}   /* узко: кнопки сразу под кадром, пояснение ниже */
 .btn{display:inline-flex;align-items:center;border-radius:8px;padding:8px 12px;font-weight:500;white-space:nowrap}
+a.btn{text-decoration:none;color:inherit}
 .btn.primary{background:var(--text);color:var(--bg)}
 .btn.primary kbd{border-color:currentColor;color:inherit;opacity:.55}
 .btn.primary:hover{opacity:.9}
@@ -135,8 +155,8 @@ h3{font-size:12.5px;font-weight:500;color:var(--muted);margin-bottom:6px}
 .src{font-size:12.5px;color:var(--muted);margin-top:12px}
 
 /* живая камера */
-.live{display:grid;grid-template-columns:1fr 360px;height:calc(100vh - var(--hdr))}
-.stv{height:calc(100vh - var(--hdr));overflow:auto;padding:26px 32px 64px}
+.live{display:grid;grid-template-columns:1fr 360px;height:calc(var(--VH) - var(--hdr))}
+.stv{height:calc(var(--VH) - var(--hdr));overflow:auto;padding:26px 32px 64px}
 .stv .wrap{max-width:1180px;margin:0 auto;display:grid;gap:22px}
 .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
 .kpi{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--panel)}
@@ -178,6 +198,72 @@ table.cat .num{text-align:right;font-variant-numeric:tabular-nums}
 .eyeb.n{color:var(--green);border-color:var(--green)}.eyeb.d{color:var(--red);border-color:var(--red)}
 table.vs{border-collapse:collapse;font-size:14px}table.vs td,table.vs th{padding:6px 14px;border-bottom:1px solid var(--line);text-align:right}
 table.vs th{color:var(--muted);font-weight:500}table.vs td:first-child,table.vs th:first-child{text-align:left;color:var(--text-2)}
+.box.sample{border-style:dashed;border-color:var(--line-2)}
+.shead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:4px}.shead h3{margin:0}
+.sbadge{font-size:12px;padding:2px 10px;border-radius:999px;border:1px dashed var(--yellow);color:var(--yellow);white-space:nowrap}
+.mh{font-size:14px;font-weight:600;margin:20px 0 2px;color:var(--text)}
+.days{display:flex;align-items:flex-end;gap:3px;height:120px;margin-top:10px;border-bottom:1px solid var(--line-2)}
+.days i{flex:1;background:var(--red);border-radius:2px 2px 0 0;min-height:2px;opacity:.85}.days i:hover{opacity:1}
+.dax{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px}
+.tscroll{overflow-x:auto}
+.seg{margin-left:auto;align-self:center;display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line-2);border-radius:9px;background:var(--panel)}
+.seg button{font:inherit;font-size:13.5px;padding:5px 14px;border:0;border-radius:6px;background:transparent;color:var(--text-2);cursor:pointer}
+.seg button.on{background:var(--raise);color:var(--text);box-shadow:inset 0 0 0 1px var(--line-2)}
+.seg button:focus-visible{outline:2px solid var(--yellow);outline-offset:1px}
+.pane{display:grid;gap:22px}
+/* сводка смены и журнал событий */
+.kpi.go{cursor:pointer;text-align:left}.kpi.go:hover{border-color:var(--line-2)}.kpi.go:focus-visible{outline:2px solid var(--yellow);outline-offset:1px}
+.att{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;text-align:left;padding:7px 8px;border-radius:8px}
+.att:hover{background:var(--raise)}
+.att b{font-family:var(--mono);font-size:13.5px;font-weight:600;display:block}
+.att .s{font-size:13px;color:var(--text-2);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.att em{font-style:normal;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.tline{display:grid;grid-template-columns:120px minmax(0,150px) minmax(0,1fr);gap:12px;width:100%;text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);font-size:13.5px;align-items:baseline}
+.tline:hover{background:var(--raise)}
+.tline .t{color:var(--muted);font-variant-numeric:tabular-nums;font-size:13px}
+.tline .c{font-family:var(--mono);font-size:13px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tline .e{color:var(--text-2)}.tline .e i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px}
+.hacts{display:flex;gap:8px;margin-left:auto;align-self:center;flex-wrap:wrap}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:36px;align-items:center;border:1px solid var(--line);border-left:5px solid var(--red);border-radius:12px;padding:24px 28px;background:var(--panel)}
+.hero.ok{border-left-color:var(--green)}.hero.ok .big{color:var(--green)}
+.hero .big{font-size:76px;font-weight:700;line-height:.95;color:var(--red);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.hero h2{font-size:21px;font-weight:600;margin:8px 0 6px;color:var(--text)}
+.stack{display:flex;height:22px;border-radius:6px;overflow:hidden;background:var(--raise);gap:2px}.stack i{display:block;height:100%}
+.sleg{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:14px}
+.sleg b{display:block;font-size:26px;font-weight:600;line-height:1.15;color:var(--text);font-variant-numeric:tabular-nums}
+.sleg span{font-size:13px;color:var(--text-2)}.sleg span i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.card{display:block;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel);text-align:left;padding:0}
+.card:hover{border-color:var(--red)}.card:focus-visible{outline:2px solid var(--yellow)}
+.card .img{display:block;aspect-ratio:16/9;background:#000}.card img{width:100%;height:100%;object-fit:cover;display:block}
+.card .t{display:grid;gap:3px;padding:10px 12px 12px}
+.card b{font-family:var(--mono);font-size:14px;font-weight:600;color:var(--text)}
+.card .s{font-size:13.5px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card em{font-style:normal;font-size:12.5px;color:var(--muted)}
+.tk3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:4px 0 10px}
+/* сравнение с эталоном (кадр камеры, когда она точно видела нормально) */
+.refbtn{position:absolute;top:22px;right:66px;z-index:2;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid var(--line-2);background:rgba(8,9,10,.72);color:#ededed;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.refbtn:hover{border-color:#ededed}.refbtn:focus-visible{outline:2px solid var(--yellow)}
+.frame.cmpmode{grid-template:minmax(0,1fr)/minmax(0,1fr) minmax(0,1fr);gap:12px;padding-top:64px}
+.half{position:relative;display:grid;place-items:center;min-width:0;min-height:0;height:100%}
+.half img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.half .lbl{position:absolute;left:8px;bottom:8px;font-size:12.5px;padding:3px 9px;border-radius:6px;background:rgba(8,9,10,.78);color:#ededed}
+.refph{width:100%;height:100%;border:1.5px dashed rgba(255,255,255,.28);border-radius:8px;display:grid;align-content:center;gap:10px;padding:18px 22px;color:#a1a1aa;font-size:13px;line-height:1.5;text-align:left}
+.refph b{color:#ededed;font-size:15px;font-weight:600}
+.refph ul{margin:0;padding-left:18px}
+.refph .btn{justify-self:start;color:#ededed;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
+table.tks2 tbody tr{cursor:pointer}table.tks2 tbody tr:hover td{background:var(--raise)}
+.tst{display:inline-block;font-size:12px;padding:1px 9px;border-radius:999px;border:1px solid var(--line-2);white-space:nowrap}
+.tst.open{color:var(--yellow);border-color:var(--yellow)}.tst.verify{color:var(--green);border-color:var(--green)}.tst.closed{color:var(--text-2)}
+.tgrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:22px;align-items:start}
+.tgrid .frame{height:auto;aspect-ratio:16/9;min-height:0}
+@media (max-width:900px){.tgrid{grid-template-columns:1fr}}
+.tk3 button{border:1px solid var(--line);border-radius:10px;padding:10px 12px;text-align:left;font-size:13px;color:var(--text-2);background:var(--bg)}
+.tk3 button b{display:block;font-size:26px;font-weight:600;color:var(--text);line-height:1.15}
+.tk3 button.on{border-color:var(--text-2);background:var(--raise)}
+@media (max-width:900px){.hero{grid-template-columns:1fr;gap:18px}.hero .big{font-size:56px}}
+.lfilt{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.lfilt input{font:inherit;font-size:13.5px;padding:6px 10px;border-radius:8px;border:1px solid var(--line-2);background:var(--panel);color:var(--text);min-width:240px}.stv .wrap>*,.g2>*{min-width:0}   /* широкая таблица не растягивает страницу на телефоне */
 @media (max-width:900px){.kpis{grid-template-columns:repeat(2,1fr)}.g2{grid-template-columns:1fr}.stv{padding:18px}}
 .panel{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:16px 18px 28px}
 .steps{list-style:none;margin:4px 0 14px}
@@ -197,10 +283,10 @@ table.vs th{color:var(--muted);font-weight:500}table.vs td:first-child,table.vs 
 .trio figcaption{font-size:12.5px;color:var(--muted);margin-top:3px}
 
 /* поиск камеры: ⌘K или / */
-.pal-back{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:start center;padding-top:14vh;z-index:30}
+.pal-back{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:start center;padding-top:calc(var(--VH) * .14);z-index:30}
 .pal{width:min(620px,92vw);background:var(--raise);border:1px solid var(--line-2);border-radius:12px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6)}
 .pal input{width:100%;background:transparent;border:0;border-bottom:1px solid var(--line);color:var(--text);font:inherit;font-size:16px;padding:14px 16px;outline:none}
-.pal ul{list-style:none;max-height:50vh;overflow:auto;padding:6px}
+.pal ul{list-style:none;max-height:calc(var(--VH) * .5);overflow:auto;padding:6px}
 .pal li{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:8px;cursor:pointer}
 .pal li[aria-selected=true]{background:rgba(255,255,255,.06)}
 .pal li .rid{flex:none}
@@ -210,19 +296,25 @@ table.vs th{color:var(--muted);font-weight:500}table.vs td:first-child,table.vs 
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
 @media (max-width:980px){
-  .split,.live{grid-template-columns:1fr;height:auto}.side{max-height:42vh}.panel{border-left:0;border-top:1px solid var(--line)}
-  .more{grid-template-columns:1fr}.hstats,.search{display:none}.abar{flex-wrap:wrap}.frame{height:56vh}
+  .split,.live{grid-template-columns:1fr;height:auto}.side{max-height:calc(var(--VH) * .42)}.panel{border-left:0;border-top:1px solid var(--line)}
+  .more{grid-template-columns:1fr}.hstats,.search{display:none}.abar{flex-wrap:wrap}.frame{height:calc(var(--VH) * .56)}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media print{   /* «Печать / PDF»: светлые цвета, без шапки и кнопок, всё на всю высоту */
+  :root,[data-theme]{--bg:#fff;--panel:#fff;--raise:#f2f2f2;--line:rgba(0,0,0,.15);--line-2:rgba(0,0,0,.3);--text:#111;--text-2:#333;--muted:#555;--red:#d93036;--yellow:#b97800;--green:#1f8a4c;--none:#888}
+  body{background:#fff}.hdr,.hacts,.seg,.btn,#toast,.lfilt input{display:none!important}
+  .stv{height:auto!important;overflow:visible!important;padding:0!important}.box,.kpi,.tline,tr{break-inside:avoid}}
 </style>
 </head>
 <body>
 <header class="hdr">
   <div class="logo"><i></i>vidit</div>
   <nav class="nav" aria-label="Разделы">
-    <button class="tab" data-view="queue">Очередь</button>
-    <button class="tab" data-view="all">Все камеры</button>
-    <button class="tab" data-view="live">Живая камера</button>
+    <button class="tab" data-view="home">Сводка</button>
+    <button class="tab" data-view="queue">Камеры</button>
+    <button class="tab" data-view="tickets">Заявки</button>
+    <button class="tab" data-view="log">Журнал</button>
+    <button class="tab" data-view="live" hidden>Живая камера</button><!-- для демо: видна с ?live -->
     <button class="tab" data-view="stats">Статистика</button>
     <button class="tab" data-view="cmp" hidden>Сравнение v3</button><!-- ВРЕМЕННО: видна только с ?cmp; удалить после решения про v3 -->
     <button class="tab" data-view="open" hidden>Открытые камеры</button>
@@ -267,6 +359,9 @@ table.vs th{color:var(--muted);font-weight:500}table.vs td:first-child,table.vs 
     </aside>
   </section>
 
+  <section class="stv" id="v-home" hidden></section>
+  <section class="stv" id="v-log" hidden></section>
+  <section class="stv" id="v-tickets" hidden></section>
   <section class="stv" id="v-stats" hidden></section>
   <section class="stv" id="v-cmp" hidden></section><!-- ВРЕМЕННО: сравнение v2 и v3 -->
 </main>
@@ -275,6 +370,11 @@ table.vs th{color:var(--muted);font-weight:500}table.vs td:first-child,table.vs 
 <div class="toast" id="toast" role="status"></div>
 
 <script>
+// масштаб 120%: часть браузеров при zoom умножает и vh — меряем, во сколько раз, и делим (иначе экран уезжает вниз)
+function fixVh(){ const p = document.createElement("div"); p.style.cssText = "position:absolute;top:0;width:1px;height:100vh;visibility:hidden";
+  document.body.appendChild(p); const k = p.getBoundingClientRect().height / innerHeight; p.remove();
+  document.documentElement.style.setProperty("--vz", k > .5 && k < 3 ? k.toFixed(4) : "1"); }
+fixVh(); addEventListener("resize", fixVh);
 // названия — как у эксплуатации: неисправность камеры, а не «как выглядит картинка»
 const TYPE_RU = {no_signal:"Сигнал есть, изображения нет", frozen:"Зависание видеопотока", too_dark:"Не работает ИК-подсветка", overexposed:"Засветка, сбита экспозиция",
   blur:"Сбит фокус", dirt:"Грязный объектив", droplets_frost:"Капли или затуманенность купола", low_res_stream:"Поток низкого качества",
@@ -299,16 +399,17 @@ const S = {view:"queue", filter:{queue:"all", all:"all", open:"all"}, sel:{}, ca
 
 // ---------- фильтры по разделам ----------
 const FILTERS = {
-  queue: [["all","Все",c=>c.status!=="green"&&!c.verdict], ["red","Не видит",c=>c.status==="red"&&!c.verdict],
-          ["yellow","Под вопросом",c=>c.status==="yellow"&&!c.verdict], ["unknown","Нет данных",c=>c.status==="unknown"&&!c.verdict],
-          ["done","Решено",c=>!!c.verdict]],
+  // одна вкладка «Камеры»: по умолчанию — очередь (ждут решения), ниже — все остальные срезы
+  // вкладка «Камеры»: сверху — какие (ждут решения / решено / все), ниже — цветом статус внутри выбранного
+  queue: [["all","Очередь",c=>c.status!=="green"&&!c.verdict], ["done","Решено",c=>!!c.verdict], ["every","Все",c=>true]],
   all:   [["all","Все",c=>true], ["green","Видит",c=>c.status==="green"], ["red","Не видит",c=>c.status==="red"],
           ["yellow","Под вопросом",c=>c.status==="yellow"], ["unknown","Нет данных",c=>c.status==="unknown"]],
   open:  [["all","Все",c=>true], ["checked","Проверенные",c=>!!S.open.checks[c.id]],
           ["bad","С проблемами",c=>["red","yellow"].includes(S.open.checks[c.id]?.status)]],
 };
 const items = () => S.view==="open" ? (S.open.cams||[]) : S.cams;
-const visible = () => items().filter(FILTERS[S.view].find(f=>f[0]===S.filter[S.view])[2]);
+let QST = null;   // статус внутри вкладки «Камеры»: red / yellow / unknown / green или null — любой
+const visible = () => items().filter(FILTERS[S.view].find(f=>f[0]===S.filter[S.view])[2]).filter(c=>S.view!=="queue" || !QST || c.status===QST);
 const idOf = c => c.camera_id || c.id;
 
 // ---------- шапка ----------
@@ -324,8 +425,12 @@ function renderHead(){
 }
 
 function setView(v){
-  const solo = ["live","stats","cmp"].includes(v);
+  const solo = ["live","stats","cmp","home","log","tickets"].includes(v);
   S.view=v; $("#v-list").hidden = solo; $("#v-live").hidden = v!=="live"; $("#v-stats").hidden = v!=="stats"; $("#v-cmp").hidden = v!=="cmp";
+  $("#v-home").hidden = v!=="home"; $("#v-log").hidden = v!=="log"; $("#v-tickets").hidden = v!=="tickets";
+  if(v==="tickets") renderTickets();
+  if(v==="home") renderHome();
+  if(v==="log") renderLog();
   v==="live" ? startLive() : stopLive();
   if(v==="open" && !S.open.cams) loadOpen();
   if(v==="stats") renderStats();
@@ -338,6 +443,14 @@ function renderList(){
   $("#filters").innerHTML = FILTERS[S.view].map(([k,l,f])=>
     `<button class="chip" aria-pressed="${k===S.filter[S.view]}" data-f="${k}">${l}<i>${items().filter(f).length}</i></button>`).join("");
   $("#filters").querySelectorAll(".chip").forEach(b=>b.onclick=()=>{ S.filter[S.view]=b.dataset.f; renderList(); });
+  if(S.view==="queue"){
+    const scope = items().filter(FILTERS.queue.find(f=>f[0]===S.filter.queue)[2]);
+    const sts = [["red","не видят"],["yellow","под вопросом"],["unknown","нет данных"],["green","видят"]].filter(([k])=>scope.some(c=>c.status===k));
+    $("#filters").innerHTML = `<div class="seg qseg">${FILTERS.queue.map(([k,l,f])=>`<button type="button" data-f="${k}" class="${k===S.filter.queue?"on":""}">${l} <i>${items().filter(f).length}</i></button>`).join("")}</div>
+      ${sts.length>1 ? `<div class="qst">${sts.map(([k,l])=>`<button type="button" data-st="${k}" aria-pressed="${QST===k}" title="${l}"><i style="background:${ST[k]}"></i>${l} ${scope.filter(c=>c.status===k).length}</button>`).join("")}</div>` : ""}`;
+    $("#filters").querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{ S.filter.queue=b.dataset.f; QST=null; renderList(); renderDetail(); });
+    $("#filters").querySelectorAll("[data-st]").forEach(b=>b.onclick=()=>{ QST = QST===b.dataset.st ? null : b.dataset.st; renderList(); renderDetail(); });
+  }
   $("#side-foot").innerHTML = S.view==="open"
     ? `<button class="btn ghost" id="check-all" style="width:100%">Проверить все моделью</button>
        <p style="margin-top:8px">Дорожные камеры Финляндии. Источник: Fintraffic / digitraffic.fi, лицензия <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC 4.0 BY</a>.</p>`
@@ -408,7 +521,8 @@ function renderDetail(){
   $("#detail").innerHTML = `
     <div class="dhead"><h1>${esc(c.camera_id)}</h1><p>${esc(c.group)}, снято ${when(c.checked_at)}, ${LIGHT_RU[c.light]||""}${c.is_outdoor===false?", в помещении":c.is_outdoor?", на улице":""}${c.part ? `, часть ${c.part} выгрузки` : ""}${c.eye_checked===false ? " · глазами не проверено" : ""}</p>
       ${v?`<span class="tag">${esc(tagText)}</span>`:""}</div>
-    <div class="frame vf" style="--st:${ST[status]}"><img src="/${esc(c.evidence_frame)}" alt="Кадр камеры ${esc(c.camera_id)}">${CORNERS}
+    <div class="frame vf${REF_MODE?" cmpmode":""}" style="--st:${ST[status]}">${REF_MODE ? refPair(c) : `<img src="/${esc(c.evidence_frame)}" alt="Кадр камеры ${esc(c.camera_id)}">`}${CORNERS}
+      <button class="refbtn" id="refbtn" type="button" aria-pressed="${REF_MODE}">${REF_MODE ? "Только текущий кадр" : "Сравнить с эталоном"}</button>
       <div class="pill"><b>${STATUS_RU[status]}</b><span>${esc(reason)}</span></div></div>
     <div class="abar"><p class="explain">${esc(rep ? `Проверки проблем не нашли, оператор отметил: ${lc(TYPE_RU[v.defect_type])}. Это пропуск системы — кадр уйдёт в примеры для дообучения.` : (ASK && c.assistant) || explain(c))}${
       !rep && ASK && c.assistant ? `<br><span style="font-size:12.5px;color:var(--muted)">Пояснение написал локальный помощник (${esc(c.assistant_model)}). Решение — за вами.</span>` : ""}</p>
@@ -418,6 +532,7 @@ function renderDetail(){
       <p class="answer" id="ask-a" hidden></p>` : ""}
     ${v ? "" : `<div class="chooser" id="chooser" hidden><p>Что не так на кадре?</p><div class="chips">${REPORTABLE.map(t=>`<button class="chip" data-type="${t}">${TYPE_RU[t]}</button>`).join("")}</div></div>`}
     <div class="more"><div><h3>Что найдено</h3>${faults}</div><div><h3>Что сделать</h3>${acts}${cs?.state==="remote" ? `<p class="note" style="font-size:12.5px;color:var(--muted)">Как система поймёт, что помогло: ${esc(cs.steps[cs.active].check)}. В прототипе камеры не подключены, поэтому результат нажимается вручную — это симуляция нового снимка.</p>` : ""}${v?.ticket ? ticketHtml(v.ticket) : ""}</div></div>`;
+  bindRef(c);
   $("#step-ok")?.addEventListener("click", ()=>stepResult(true));
   $("#acc-ok")?.addEventListener("click", ()=>acceptWork(true));
   $("#acc-no")?.addEventListener("click", ()=>acceptWork(false));
@@ -637,6 +752,208 @@ function stopLive(){ clearInterval(LV.timer); cancelAnimationFrame(LV.raf); LV.s
 
 // ---------- запуск ----------
 // ---------- статистика и перечень дефектов (по выгрузке, что уже есть) ----------
+
+// ---------- сводка смены и журнал событий: из тех же данных, что очередь (findings + решения оператора) ----------
+const OPEN_ST = ["sent","remote","engineer"];
+const CRIT_TYPES = new Set(["no_signal","frozen","too_dark","dirt","droplets_frost","branches","blur","shift"]);   // как CRITICAL в src/findings.py
+const shortWho = w => !w ? "" : /городск/.test(w) ? "городская служба" : /единое окно/.test(w) ? "единое окно" : /оператор/.test(w) ? "оператор" : "подрядчик";
+const XLS = `<a class="btn ghost" href="/api/export.xlsx" download>Выгрузить в Excel</a>`;
+function buildEvents(){
+  const ev = [], add = (at, c, group, color, text) => { if(at) ev.push({at, cam:c.camera_id, group, color, text}); };
+  for(const c of S.cams){
+    const main = c.defects?.[0]?.type;
+    if(c.status==="red" || c.status==="yellow") add(c.checked_at, c, "alarm", ST[c.status], `${STATUS_RU[c.status]}: ${lc(TYPE_RU[main] || "требует просмотра")}`);
+    else if(c.status==="unknown") add(c.checked_at, c, "alarm", ST.unknown, "нет данных с камеры");
+    const v = c.verdict; if(!v) continue;
+    add(v.at, c, "operator", "var(--text)", v.verdict==="reject" ? "оператор: это норма, ложная тревога — кадр ушёл в примеры для дообучения"
+      : v.verdict==="report" ? `оператор указал причину сам: ${lc(TYPE_RU[v.defect_type]||"")} — пропуск системы, кадр ушёл в примеры для дообучения`
+      : "оператор подтвердил неисправность");
+    const t = v.ticket, cs = v.case || {};
+    if(!t) continue;
+    add(t.sent_at || t.created_at, c, "ticket", "var(--yellow)", `заявка ${t.number} отправлена: ${shortWho(t.recipient)}`);
+    (cs.steps||[]).filter(x=>x.result_at).forEach(x=>add(x.result_at, c, "ticket", x.status==="done"?"var(--green)":"var(--red)", `${x.do} — ${x.status==="done"?"помогло":"не помогло"}`));
+    if(cs.repeats) add(cs.seen_at || t.sent_at, c, "ticket", "var(--red)", `камера всё ещё не видит (${cs.repeats}) — повторную заявку не отправляли`);
+    if(cs.state==="verify") add(cs.seen_at, c, "ticket", "var(--green)", `заявка ${t.number}: новый кадр в норме, ждёт подтверждения работ`);
+    if(t.closed_at) add(t.closed_at, c, "ticket", "var(--green)", `заявка ${t.number} закрыта: ${t.result||""}`);
+  }
+  return ev.sort((a,b)=> a.at < b.at ? 1 : a.at > b.at ? -1 : 0);
+}
+const evLine = e => `<button class="tline" ${e.group!=="alarm" && S.cams.find(c=>c.camera_id===e.cam)?.verdict?.ticket ? "data-tkc" : "data-cam"}="${esc(e.cam)}"><span class="t">${when(e.at)}</span><span class="c">${esc(e.cam)}</span><span class="e"><i style="background:${e.color}"></i>${esc(e.text)}</span></button>`;
+const bindCams = el => { el.querySelectorAll("[data-cam]").forEach(b=>b.onclick=()=>goCam(b.dataset.cam));
+  el.querySelectorAll("[data-tkc]").forEach(b=>b.onclick=()=>goTicket(b.dataset.tkc)); };
+
+
+// дообучение и качество: считаются из решений оператора — чем больше он работает, тем точнее цифра и больше примеров
+function learnBox(){
+  const dec=S.cams.filter(c=>c.verdict && ["red","yellow"].includes(c.status));
+  const conf=dec.filter(c=>c.verdict.verdict==="confirm").length, rej=dec.filter(c=>c.verdict.verdict==="reject").length;
+  const fix=S.cams.filter(c=>c.verdict?.verdict==="report");
+  const ex=S.cams.filter(c=>["reject","report"].includes(c.verdict?.verdict)).sort((a,b)=>(b.verdict.at||"").localeCompare(a.verdict.at||""));
+  const pct = conf+rej ? Math.round(conf*100/(conf+rej)) : null;
+  const rows=ex.slice(0,6).map(c=>`<button class="att" data-cam="${esc(c.camera_id)}">${thumb("/"+c.evidence_frame, c.verdict.verdict==="reject"?ST.green:ST.red)}
+    <span style="min-width:0"><b>${esc(c.camera_id)}</b><span class="s">${c.verdict.verdict==="reject" ? `система: ${lc(TYPE_RU[c.defects?.[0]?.type]||"тревога")} → оператор: норма` : `оператор: ${lc(TYPE_RU[c.verdict.defect_type]||"")} — система пропустила или назвала неверно`}</span></span><em>${when(c.verdict.at)}</em></button>`).join("");
+  return `<div class="box"><h3>Дообучение: система учится на решениях оператора</h3>
+    <p class="sub">каждое «Это норма» и «Причина другая» сохраняется как пример для дообучения модели</p>
+    <div class="tks"><div><b>${conf} из ${conf+rej}</b>проверенных тревог оператор подтвердил, остальные ушли в примеры «норма»</div>
+      <div><b>${ex.length}</b>примеров собрано для дообучения</div><div><b>${fix.length}</b>пропусков системы отметил оператор</div></div>
+    ${rows ? `<div style="margin-top:12px">${rows}</div>` : ""}
+    <p class="snote" style="margin-top:10px">Примеры копятся в data/operator_feedback.csv. Дообучение идёт на сервере, как ночное дообучение модели; новая версия встаёт в работу, только если на проверочных камерах она не хуже прежней. Так заказчик сам делает систему точнее, без разработчиков.</p></div>`;
+}
+
+// ---------- эталон: кадр этой камеры, когда она точно видела нормально ----------
+let REF_MODE = false;
+function refPair(c){
+  const r = c.reference || (c.reference_frame ? {frame:c.reference_frame} : null);
+  const ref = r ? `<img src="/${esc(r.frame)}" alt="Эталонный кадр ${esc(c.camera_id)}"><span class="lbl">Эталон${r.taken_at ? ", снят " + when(r.taken_at) : ""}</span>`
+    : `<div class="refph"><b>Эталона для этой камеры пока нет</b>
+        <span>Эталон — кадр этой же камеры, когда она точно видела нормально: ясный день, после обслуживания. Появится здесь, как только его загрузят:</span>
+        <ul><li>из архива «Безопасного города» — по одному кадру на камеру;</li><li>или кнопкой «Сделать эталоном» у исправной камеры.</li></ul>
+        <span>С эталоном vidit сравнивает по сетке 8×8 резкость, сдвиг ракурса, яркость и цвет — и показывает, что изменилось.</span>
+        ${c.status==="green" && !c.verdict ? `<button class="btn" type="button" id="ref-set">Сделать текущий кадр эталоном</button>` : ""}</div>`;
+  return `<div class="half">${ref}</div><div class="half"><img src="/${esc(c.evidence_frame)}" alt="Кадр камеры ${esc(c.camera_id)}"><span class="lbl">Сейчас, ${when(c.checked_at)}</span></div>`;
+}
+function bindRef(c){
+  $("#refbtn") && ($("#refbtn").onclick=()=>{ REF_MODE=!REF_MODE; renderDetail(); });
+  $("#ref-set") && ($("#ref-set").onclick=async()=>{
+    const r = await fetch(`/api/camera/${encodeURIComponent(c.camera_id)}/reference`, {method:"POST"});
+    if(!r.ok){ toast(r.status===404||r.status===405 ? "Перезапустите сервер: эталоны появились в новой версии" : "Не удалось сохранить эталон: ошибка " + r.status); return; }
+    c.reference = await r.json(); toast(`Кадр сохранён как эталон камеры ${c.camera_id}`); renderDetail(); });
+}
+let HOME_TK = "open";
+function renderHome(){
+  const el=$("#v-home");
+  if(!S.cams.length){ el.innerHTML=`<p class="empty">Загружаю камеры…</p>`; return; }
+  const cams=S.cams, und=c=>!c.verdict, st=c=>c.verdict?.case?.state;
+  const eff=c=>c.verdict?.verdict==="reject"?"green":c.verdict?.verdict==="report"?"red":c.status;
+  const red=cams.filter(c=>c.status==="red"&&und(c)), yel=cams.filter(c=>c.status==="yellow"&&und(c)), unk=cams.filter(c=>c.status==="unknown"&&und(c));
+  const tk=cams.filter(c=>c.verdict?.ticket);
+  const seg={open:tk.filter(c=>OPEN_ST.includes(st(c))), verify:tk.filter(c=>st(c)==="verify"), closed:tk.filter(c=>st(c)==="closed")};
+  const n={green:0,yellow:0,red:0,unknown:0}; cams.forEach(c=>n[eff(c)]++);
+  const last=cams.map(c=>c.checked_at).filter(Boolean).sort().pop();
+  const crit=red.filter(c=>CRIT_TYPES.has(c.defects?.[0]?.type)).length;
+  const tc={}; red.forEach(c=>{ const t=c.defects?.[0]?.type||"check"; tc[t]=(tc[t]||0)+1; });
+  const top=Object.entries(tc).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([t,k])=>`${lc(TYPE_RU[t]||t)} — ${k}`).join(", ");
+  const stack=[["green","видят"],["yellow","под вопросом"],["red","не видят"],["unknown","нет данных"]];
+  const hero = red.length ? `<div class="hero">
+      <div><div class="big">${red.length}</div><h2>камер не видят и ждут решения</h2>
+        <p class="sub" style="margin:0 0 14px">${crit ? `критичных — ${crit}. ` : ""}Чаще всего: ${esc(top)}</p>
+        <div class="btns"><button class="btn primary" data-q="red">Разобрать: не видят ${red.length}</button><button class="btn ghost" data-q="yellow">Под вопросом ${yel.length}</button></div></div>
+      <div><div class="stack" role="img" aria-label="Состояние всех камер">${stack.map(([k])=>n[k]?`<i style="width:${n[k]*100/cams.length}%;background:${ST[k]}" title="${n[k]}"></i>`:"").join("")}</div>
+        <div class="sleg">${stack.map(([k,l])=>`<div><b>${n[k]}</b><span><i style="background:${ST[k]}"></i>${l}</span></div>`).join("")}</div>
+        <p class="sub" style="margin:12px 0 0">${Math.round(n.green*100/cams.length)}% из ${cams.length} камер видят нормально; последняя проверка ${when(last)}</p></div></div>`
+    : `<div class="hero ok"><div><div class="big">0</div><h2>критичных камер без решения нет</h2><p class="sub">Все тревоги «не видит» разобраны. Под вопросом — ${yel.length}.</p></div></div>`;
+  const cards=[...red].sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,8).map(c=>`<button class="card" data-cam="${esc(c.camera_id)}">
+      <span class="img vf" style="--st:var(--red);--cs:18px;--cw:3px;--ci:8px"><img loading="lazy" src="/${esc(c.evidence_frame)}" alt="">${CORNERS}</span>
+      <span class="t"><b>${esc(c.camera_id)}</b><span class="s">${esc(TYPE_RU[c.defects?.[0]?.type]||"требует просмотра")}</span>
+        <em>${esc(c.group&&c.group!=="NUM"?c.group+", ":"")}${when(c.checked_at)}</em></span></button>`).join("");
+  const byT={}; [...red,...yel].forEach(c=>{ const t=c.defects?.[0]?.type||"check"; byT[t]=byT[t]||{r:0,y:0}; byT[t][c.status==="red"?"r":"y"]++; });
+  const maxT=Math.max(1,...Object.values(byT).map(x=>x.r+x.y));
+  const types=Object.entries(byT).sort((a,b)=>(b[1].r*100+b[1].y)-(a[1].r*100+a[1].y)).slice(0,7).map(([t,x])=>
+    `<div class="hbar"><span class="l">${esc(TYPE_RU[t]||t)}</span><span class="tr"><i style="width:${x.r*100/maxT}%;background:var(--red)"></i><i style="width:${x.y*100/maxT}%;background:var(--yellow)"></i></span><span class="n">${x.r+x.y}</span></div>`).join("");
+  const groups={}; cams.forEach(c=>{ const g=c.group||"—"; groups[g]=groups[g]||{t:0,p:0}; groups[g].t++; if(["red","yellow"].includes(eff(c))) groups[g].p++; });
+  const objs=Object.entries(groups).filter(([,x])=>x.t>=10).sort((a,b)=>b[1].p/b[1].t-a[1].p/a[1].t).slice(0,6).map(([g,x])=>
+    `<div class="hbar"><span class="l">${esc(g==="NUM"?"камеры с номерами":g)}: ${x.p} из ${x.t}</span><span class="tr"><i style="width:${x.p*100/x.t}%;background:var(--yellow)"></i></span><span class="n">${Math.round(x.p*100/x.t)}%</span></div>`).join("");
+  el.innerHTML = `<div class="wrap">
+    <div class="dhead"><h1 style="font-family:var(--sans)">Сводка смены</h1><p>что требует внимания прямо сейчас</p>
+      <div class="hacts">${XLS}<button class="btn ghost" type="button" onclick="print()">Печать / PDF</button></div></div>
+    ${hero}
+    ${cards ? `<div><div class="shead" style="margin-bottom:10px"><h3 style="font-size:15px;font-weight:600">Требует внимания первым</h3><span class="sub" style="margin:0">самые серьёзные камеры без решения — нажмите, чтобы открыть</span></div><div class="cards">${cards}</div></div>` : ""}
+    <div class="g2">
+      <div class="box" id="h-tkbox"><h3>Заявки</h3><p class="sub">всё уходит подрядчику, ветки — городской службе; система следит за каждой</p>
+        <div class="tk3">${[["open","в работе"],["verify","ждут подтверждения работ"],["closed","закрыты"]].map(([k,l])=>`<button type="button" data-seg="${k}"><b>${seg[k].length}</b>${l}</button>`).join("")}</div>
+        <div id="h-tk"></div></div>
+      <div class="box"><h3>Неисправности сейчас</h3><p class="sub">камеры без решения оператора</p>${types}
+        <div class="leg"><span><i style="background:var(--red)"></i>не видит</span><span><i style="background:var(--yellow)"></i>под вопросом</span></div></div></div>
+    <div class="g2">
+      <div class="box"><h3>Последние события</h3><p class="sub">всё, что делают система и оператор, пишется в журнал</p>${buildEvents().slice(0,7).map(evLine).join("")}
+        <button class="btn link" id="h-log">Весь журнал</button></div>
+      <div class="box"><h3>Где больше всего проблем</h3><p class="sub">доля камер объекта, которые не видят или под вопросом</p>${objs}</div></div>
+    ${learnBox()}
+    <p class="snote">Сводка — для того, кто заступает на смену: что случилось, что в работе, что ждёт решения. Сейчас она построена по разовой выгрузке 25–30 ноября; при ежедневных снимках показывает изменения с прошлой смены.</p>
+  </div>`;
+  const days = iso => Math.max(0, Math.floor((Date.now()-new Date(iso))/864e5));
+  const fillTk = () => {
+    el.querySelectorAll("[data-seg]").forEach(b=>b.classList.toggle("on", b.dataset.seg===HOME_TK));
+    const rows = seg[HOME_TK].map(c=>{ const t=c.verdict.ticket; return `<button class="att" style="grid-template-columns:minmax(0,1fr) auto" data-tkc="${esc(c.camera_id)}">
+      <span style="min-width:0"><b>${esc(t.number)}</b><span class="s">${esc(c.camera_id)} — ${esc(t.fault)}</span></span>
+      <em>${HOME_TK==="closed" ? "закрыта "+when(t.closed_at) : `${shortWho(t.recipient)}, ${days(t.sent_at||t.created_at)} дн.`}</em></button>`; }).join("");
+    $("#h-tk").innerHTML = rows || `<p class="empty">${{open:"Заявок в работе нет.",verify:"Подтверждения работ никто не ждёт.",closed:"Закрытых заявок пока нет."}[HOME_TK]}</p>`;
+    bindCams($("#h-tk")); };
+  el.querySelectorAll("[data-seg]").forEach(b=>b.onclick=()=>{ HOME_TK=b.dataset.seg; fillTk(); });
+  el.querySelectorAll("[data-q]").forEach(b=>b.onclick=()=>goQueue(b.dataset.q));
+  $("#h-log").onclick=()=>setView("log");
+  fillTk(); bindCams(el);
+}
+
+
+// ---------- заявки: список и страница заявки ----------
+const TK_ST = c => { const st=c.verdict?.case?.state; return OPEN_ST.includes(st) ? "open" : st==="verify" ? "verify" : st==="closed" ? "closed" : "open"; };
+const TK_RU = {open:"в работе", verify:"ждёт подтверждения работ", closed:"закрыта"};
+const tkDays = t => Math.max(0, Math.floor((Date.now()-new Date(t.sent_at||t.created_at))/864e5));
+let TKF = "all", TK_OPEN = null;
+function goTicket(cid){ TK_OPEN = cid; setView("tickets"); }
+function renderTickets(){
+  const el=$("#v-tickets");
+  const tk=S.cams.filter(c=>c.verdict?.ticket).sort((a,b)=>(b.verdict.ticket.created_at||"").localeCompare(a.verdict.ticket.created_at||""));
+  const c = TK_OPEN && tk.find(x=>x.camera_id===TK_OPEN);
+  if(c){                                         // страница одной заявки
+    const t=c.verdict.ticket, cs=c.verdict.case||{}, k=TK_ST(c);
+    const hist=buildEvents().filter(e=>e.cam===c.camera_id && e.group!=="alarm").reverse();
+    el.innerHTML = `<div class="wrap">
+      <div class="dhead"><button class="btn ghost" id="tk-back">Все заявки</button><h1>${esc(t.number)}</h1><span class="tst ${k}">${TK_RU[k]}</span>
+        <p>${esc(c.camera_id)}, ${esc(t.fault)}</p>
+        <div class="hacts"><button class="btn ghost" id="tk-cam">Открыть камеру</button><button class="btn ghost" type="button" onclick="print()">Печать / PDF</button></div></div>
+      <div class="tgrid">
+        <div><div class="frame vf" style="--st:${k==="closed"?ST.green:ST.red}"><img src="/${esc(t.frame||c.evidence_frame)}" alt="Кадр-доказательство ${esc(c.camera_id)}">${CORNERS}</div>
+          <p class="snote" style="margin-top:8px">Кадр-доказательство приложен к заявке.</p></div>
+        <div>${ticketHtml(t, "Состав заявки")}
+          <div class="tks" style="margin-top:14px"><div><b>${k==="closed" ? "—" : tkDays(t)}</b>дней в работе</div><div><b>${cs.repeats||0}</b>повторных тревог (вторую заявку не слали)</div><div><b>${shortWho(t.recipient)}</b>исполнитель</div></div></div></div>
+      <div class="box"><h3>История заявки</h3><p class="sub">всё по этой камере после тревоги, по времени</p>${hist.map(evLine).join("") || `<p class="empty">Событий пока нет.</p>`}
+        ${k==="verify" ? `<p class="snote" style="margin-top:10px">Новый кадр в норме — работы принимает человек: «Открыть камеру», затем «Принять работы» или «Вернуть исполнителю».</p>` : ""}</div>
+    </div>`;
+    $("#tk-back").onclick=()=>{ TK_OPEN=null; renderTickets(); el.scrollTop=0; };
+    $("#tk-cam").onclick=()=>goCam(c.camera_id);
+    el.querySelectorAll("[data-cam],[data-tkc]").forEach(b=>b.onclick=()=>goCam(b.dataset.cam||b.dataset.tkc));
+    el.scrollTop=0; return;
+  }
+  const cnt={all:tk.length, open:0, verify:0, closed:0}; tk.forEach(x=>cnt[TK_ST(x)]++);
+  const list=tk.filter(x=>TKF==="all"||TK_ST(x)===TKF);
+  el.innerHTML = `<div class="wrap">
+    <div class="dhead"><h1 style="font-family:var(--sans)">Заявки</h1><p>${tk.length} заявок; каждая привязана к камере, у каждой — состав, кадр и история</p><div class="hacts">${XLS}</div></div>
+    <div class="seg" style="margin:0;align-self:start">${[["all","Все"],["open","В работе"],["verify","Ждут подтверждения"],["closed","Закрыты"]].map(([k,l])=>`<button type="button" data-tf="${k}" class="${TKF===k?"on":""}">${l} ${cnt[k]}</button>`).join("")}</div>
+    <div class="box" style="padding:6px 12px"><div class="tscroll"><table class="cat tks2"><thead><tr><th>Номер</th><th>Камера</th><th>Неисправность</th><th>Исполнитель</th><th>Отправлена</th><th>Состояние</th><th class="num">Дней</th><th class="num">Повторов</th></tr></thead><tbody>
+      ${list.map(x=>{ const t=x.verdict.ticket, k=TK_ST(x); return `<tr data-row="${esc(x.camera_id)}" tabindex="0"><td><b>${esc(t.number)}</b></td><td>${esc(x.camera_id)}</td><td>${esc(t.fault)}</td><td>${shortWho(t.recipient)}</td>
+        <td>${when(t.sent_at||t.created_at)}</td><td><span class="tst ${k}">${TK_RU[k]}</span></td><td class="num">${k==="closed"?"—":tkDays(t)}</td><td class="num">${x.verdict.case?.repeats||0}</td></tr>`; }).join("")}
+      </tbody></table></div>${list.length ? "" : `<p class="empty">Заявок нет. Заявка создаётся, когда оператор подтверждает неисправность в очереди.</p>`}</div>
+    <p class="snote">Заявка уходит подрядчику сразу после подтверждения оператором (ветки — городской службе). По открытой заявке повторную не шлём, а новый кадр в норме закрывает её автоматически или после подтверждения — как выбрано в настройках.</p></div>`;
+  el.querySelectorAll("[data-tf]").forEach(b=>b.onclick=()=>{ TKF=b.dataset.tf; renderTickets(); });
+  el.querySelectorAll("tr[data-row]").forEach(r=>{ r.onclick=()=>goTicket(r.dataset.row); r.onkeydown=e=>{ if(e.key==="Enter") goTicket(r.dataset.row); }; });
+}
+
+const LOG = {f:"all", q:"", n:200};
+function renderLog(){
+  const el=$("#v-log"), all=buildEvents();
+  const groups=[["all","Все"],["alarm","Тревоги системы"],["operator","Решения оператора"]];   // заявки — своя вкладка «Заявки»
+  el.innerHTML = `<div class="wrap">
+    <div class="dhead"><h1 style="font-family:var(--sans)">Журнал событий</h1><p>${all.length} событий: тревоги системы, заявки, решения оператора</p><div class="hacts">${XLS}</div></div>
+    <div class="lfilt"><div class="seg" style="margin:0">${groups.map(([k,l])=>`<button type="button" data-g="${k}">${l} ${k==="all"?all.length:all.filter(e=>e.group===k).length}</button>`).join("")}</div>
+      <input id="log-q" type="search" placeholder="Номер камеры или текст события" aria-label="Поиск по журналу" value="${esc(LOG.q)}"></div>
+    <div class="box" style="padding:6px 12px" id="log-list"></div>
+    <p class="snote">Журнал пишется сам: каждая тревога, заявка и решение оператора — с временем и номером камеры. Из него считаются статистика и проблемные камеры за месяц; в Excel он выгружается отдельным листом.</p></div>`;
+  const fill = () => {
+    el.querySelectorAll("[data-g]").forEach(b=>b.classList.toggle("on", b.dataset.g===LOG.f));
+    const q=LOG.q.trim().toLowerCase();
+    const list=all.filter(e=>(LOG.f==="all"||e.group===LOG.f) && (!q || e.cam.toLowerCase().includes(q) || e.text.toLowerCase().includes(q)));
+    $("#log-list").innerHTML = (list.slice(0,LOG.n).map(evLine).join("") || `<p class="empty">Ничего не найдено.</p>`)
+      + (list.length>LOG.n ? `<button class="btn link" id="log-more">Показать ещё ${list.length-LOG.n}</button>` : "");
+    bindCams($("#log-list"));
+    $("#log-more") && ($("#log-more").onclick=()=>{ LOG.n+=300; fill(); }); };
+  el.querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{ LOG.f=b.dataset.g; LOG.n=200; fill(); });
+  $("#log-q").oninput=e=>{ LOG.q=e.target.value; LOG.n=200; fill(); };
+  fill();
+}
+
+let STATS_VIEW = "all";   // вкладка «Статистика»: all — общая, month — за месяц (примерные данные)
 async function renderStats(){
   const el=$("#v-stats");
   if(!el.innerHTML) el.innerHTML=`<p class="empty">Считаю статистику…</p>`;
@@ -666,8 +983,47 @@ async function renderStats(){
     <td class="num">${x.found || "—"}</td></tr>`).join("")).join("");
   const radio = k => Object.entries(st.options[k]).map(([v,l])=>`<label><input type="radio" name="${k}" value="${v}" ${st.value[k]===v?"checked":""}><span>${esc(l)}</span></label>`).join("");
   const per = s.period ? `${when(s.period[0])} — ${when(s.period[1])}` : "";
+  // ПРИМЕРНЫЕ данные за месяц (считает src/report.py, цифры придуманы) — показать формат отчёта
+  const m = s.month_sample, ru = x => String(x).replace(".", ",");
+  const monthHtml = !m ? "" : (()=>{
+    const maxR = Math.max(1, ...m.days.map(d=>d.red)), d0 = m.days[0], d1 = m.days[m.days.length-1];
+    const dd = d => +d.day.slice(8);
+    const days = m.days.map(d=>`<i style="height:${d.red*100/maxR}%" title="${dd(d)} ноября: не видят ${d.red}, под вопросом ${d.yellow}"></i>`).join("");
+    const maxD = Math.max(1, ...m.by_type.map(x=>x.days));
+    const types = m.by_type.map(x=>bar(`${x.fault} (${x.tickets})`, [[x.days, x.who==="city" ? "var(--text-2)" : "var(--yellow)"]], `${ru(x.days)} дн`, maxD)).join("");
+    const maxW = Math.max(1, ...m.who.map(x=>x.days));
+    const who = m.who.map(x=>bar(`${x.who}: ${x.tickets} заявок`, [[x.days, x.who==="городская служба" ? "var(--text-2)" : "var(--yellow)"]], `${ru(x.days)} дн`, maxW)).join("");
+    const dn = n => n%10===1 && n%100!==11 ? "день" : [2,3,4].includes(n%10) && ![12,13,14].includes(n%100) ? "дня" : "дней";
+    const t = m.tickets;
+    const cams = m.problem_cams.map(c=>`<tr><td><b>${esc(c.camera_id)}</b></td><td>${esc(c.group || "—")}</td><td>${esc(c.fault)}</td>
+      <td class="num">${c.times}</td><td class="num">${ru(c.down_days)}</td><td>${esc(c.advice)}</td></tr>`).join("");
+    return `<div class="box sample">
+      <div class="shead"><h3>За месяц: ${esc(m.month)}</h3><span class="sbadge">Примерные данные</span></div>
+      <p class="sub">Цифры придуманы, чтобы показать, как будет выглядеть отчёт. Настоящие появятся, когда снимки будут приходить каждый день.</p>
+      <div class="kpis">
+        <div class="kpi"><b>${t.sent}</b><span>заявок отправлено</span></div><div class="kpi green"><b>${t.closed}</b><span>устранено</span></div>
+        <div class="kpi"><b>${ru(t.avg_days)}</b><span>дня в среднем до устранения</span></div>
+        <div class="kpi yellow"><b>${t.overdue}</b><span>заявок дольше 5 дней</span></div><div class="kpi red"><b>${t.repeat_cams}</b><span>камер ломались 3 раза и чаще</span></div></div>
+      <h4 class="mh">Не видят, камер в день</h4>
+      <p class="sub" style="margin:0">1 ноября — ${d0.red} (${ru((d0.red*100/m.total).toFixed(1))}%), 30 ноября — ${d1.red} (${ru((d1.red*100/m.total).toFixed(1))}%).
+        17–19 ноября — холодные ночи, капли и иней на куполах; 24 ноября — отключение питания на объекте.</p>
+      <div class="days">${days}</div><div class="dax"><span>1 ноября</span><span>15</span><span>30 ноября</span></div>
+      <div class="g2" style="margin-top:20px">
+        <div><h4 class="mh" style="margin-top:0">Сколько дней камера не видела до устранения</h4><p class="sub">в среднем от заявки до кадра в норме; в скобках — заявок за месяц</p>${types}
+          <div class="leg"><span><i style="background:var(--yellow)"></i>подрядчик</span><span><i style="background:var(--text-2)"></i>городская служба</span></div></div>
+        <div><h4 class="mh" style="margin-top:0">Кто устранял</h4><p class="sub">среднее время устранения</p>${who}
+          <p class="snote" style="margin-top:12px">Суммарно камеры не видели ${t.downtime_cam_days} ${dn(t.downtime_cam_days)} за месяц. Ещё ${t.open} заявок в работе на конец месяца.</p></div>
+      </div>
+      <h4 class="mh">Камеры, которые ломаются снова и снова</h4>
+      <p class="sub">чинить их по одной заявке бесполезно: vidit видит повтор и предлагает устранить причину. Показаны ${m.problem_cams.length} из ${t.repeat_cams}</p>
+      <div class="tscroll"><table class="cat"><thead><tr><th>Камера</th><th>Объект</th><th>Что повторяется</th><th class="num">Раз за месяц</th><th class="num">Дней без картинки</th><th>Что предлагает vidit</th></tr></thead>
+        <tbody>${cams}</tbody></table></div>
+    </div>`; })();
   el.innerHTML = `<div class="wrap">
-    <div class="dhead"><h1 style="font-family:var(--sans)">Статистика</h1><p>${s.total} камер «Безопасного города», снимки ${per}</p></div>
+    <div class="dhead"><h1 style="font-family:var(--sans)">Статистика</h1><p id="st-sub"></p>
+      <div class="hacts" style="margin-left:0"><a class="btn ghost" href="/api/export.xlsx" download>Выгрузить в Excel</a><button class="btn ghost" type="button" onclick="print()">Печать / PDF</button></div>
+      <div class="seg" role="group" aria-label="Какую статистику показать"><button type="button" data-sv="all">Общая</button><button type="button" data-sv="month">За месяц</button></div></div>
+    <div class="pane" id="st-all">
     <div class="kpis">
       <div class="kpi red"><b>${n("red")}</b><span>не видят</span></div><div class="kpi yellow"><b>${n("yellow")}</b><span>под вопросом</span></div>
       <div class="kpi green"><b>${n("green")}</b><span>видят</span></div><div class="kpi"><b>${n("unknown")}</b><span>нет данных</span></div>
@@ -685,17 +1041,24 @@ async function renderStats(){
       <div class="box"><h3>Объекты с наибольшим числом проблем</h3><p class="sub">доля камер объекта с проблемой</p>${groups}</div>
     </div>
     ${(s.by_part||[]).length > 1 ? `<div class="box"><h3>По частям выгрузки</h3><p class="sub">доля проблемных камер по частям — проверка, что система ведёт себя одинаково на разных данных</p>
-      <table class="cat"><thead><tr><th>Часть</th><th class="num">Камер</th><th class="num">Не видят</th><th class="num">Под вопросом</th><th class="num">Видят</th><th class="num">В очереди</th><th>Модель</th><th>Глазами</th></tr></thead><tbody>
+      <div class="tscroll"><table class="cat"><thead><tr><th>Часть</th><th class="num">Камер</th><th class="num">Не видят</th><th class="num">Под вопросом</th><th class="num">Видят</th><th class="num">В очереди</th><th>Модель</th><th>Глазами</th></tr></thead><tbody>
       ${s.by_part.map(p=>`<tr><td><b>часть ${p.part}</b></td><td class="num">${p.total}</td><td class="num">${p.red}</td><td class="num">${p.yellow}</td><td class="num">${p.green}</td>
-        <td class="num">${pct(p.red+p.yellow, p.total)}%</td><td>${esc(p.model)}</td><td>${p.eye_checked ? "красные проверены" : `красных проверено ${p.red_checked} из ${p.red}`}</td></tr>`).join("")}</tbody></table>
+        <td class="num">${pct(p.red+p.yellow, p.total)}%</td><td>${esc(p.model)}</td><td>${p.eye_checked ? "красные проверены" : `красных проверено ${p.red_checked} из ${p.red}`}</td></tr>`).join("")}</tbody></table></div>
       <p class="snote" style="margin-top:10px">В части 4 очередь короче, потому что 64 камеры уже отмечены глазами как норма и больше не тревожат. Без этой отметки в очереди части 4 было бы около 21% — не меньше, чем в частях 1–3.</p></div>` : ""}
-    <p class="snote">Сейчас статистика — по одной выгрузке: у каждой камеры серия снимков примерно за 12 минут. При ежедневных снимках те же цифры считаются за день, неделю и месяц, плюс время простоя каждой камеры — с этим можно идти к подрядчику.</p>
+    <p class="snote">Сейчас статистика — по одной выгрузке: у каждой камеры серия снимков примерно за 12 минут. При ежедневных снимках те же цифры считаются за день, неделю и месяц, плюс время простоя каждой камеры — с этим можно идти к подрядчику. Как это будет выглядеть — кнопка «За месяц» вверху, на примерных данных.</p>
     <div class="box"><h3>Что определяет vidit</h3><p class="sub">${s.catalog.length} неисправностей. «Найдено» — у скольких камер текущей выгрузки vidit её увидел</p>
-      <table class="cat"><thead><tr><th>Неисправность</th><th>Критичность</th><th>Как находим</th><th>Что сделать</th><th class="num">Найдено</th></tr></thead><tbody>${cat}</tbody></table>
+      <div class="tscroll"><table class="cat"><thead><tr><th>Неисправность</th><th>Критичность</th><th>Как находим</th><th>Что сделать</th><th class="num">Найдено</th></tr></thead><tbody>${cat}</tbody></table></div>
       <p class="snote" style="margin-top:12px">Погоду не считаем неисправностью: дождь, снег и туман в кадре тревоги не поднимают. Разбитый купол и повреждение корпуса отдельно пока не различаем: сверка с эталоном покажет отклонение, причину уточняет оператор.</p></div>
     <div class="box"><h3>Настройки заказчика</h3><div class="g2 opts"><div><p class="sub">Кому уходят заявки</p>${radio("routing")}</div><div><p class="sub">Как закрывается заявка</p>${radio("close")}</div></div>
       <p class="snote">${st.offline ? "Менять настройки можно после перезапуска сервера (python app/server.py). " : ""}По камере с открытой заявкой вторую vidit не отправляет — отмечает повтор. Пришёл кадр в норме — заявка закрывается так, как выбрано здесь.</p></div>
+    </div>
+    <div class="pane" id="st-month">${monthHtml || `<p class="empty">Месячной сводки нет. Перезапустите сервер (python app/server.py) или выполните python src/report.py — и обновите страницу.</p>`}</div>
   </div>`;
+  const sub = {all: `${s.total} камер «Безопасного города», снимки ${per}`, month: m ? `${m.month}, примерные данные` : ""};
+  const showView = v => { STATS_VIEW = v; $("#st-all").hidden = v !== "all"; $("#st-month").hidden = v !== "month"; $("#st-sub").textContent = sub[v];
+    el.querySelectorAll(".seg button").forEach(b => { b.classList.toggle("on", b.dataset.sv === v); b.setAttribute("aria-pressed", b.dataset.sv === v); }); };
+  el.querySelectorAll(".seg button").forEach(b => b.onclick = () => { showView(b.dataset.sv); el.scrollTop = 0; });
+  showView(STATS_VIEW);
   el.querySelectorAll(".opts input").forEach(i=>i.onchange=async()=>{
     const r = await fetch("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({[i.name]: i.value})});
     toast(r.ok ? "Настройка сохранена: действует для новых заявок" : "Не удалось сохранить настройку: ошибка сервера " + r.status); renderStats(); });
@@ -734,14 +1097,14 @@ async function renderCompare(){
     ${s.synth.length ? `<div class="box"><h3>На искусственных дефектах (проверочные камеры частей 1–4)</h3><p class="sub">одинаковые кадры для обеих моделей; «было» — v2, «стало» — v3</p><pre class="snote" style="white-space:pre-wrap;font-family:var(--mono);font-size:12.5px">${esc(s.synth.join("\n"))}</pre></div>` : ""}
     ${G.map(([k,t,sub])=>{ const xs=s.rows.filter(x=>x.group===k); return xs.length ? `<div class="box"><h3>${t} — ${xs.length}</h3><p class="sub">${sub}. Нажмите на камеру — откроется её кадр.</p><div class="cmpg">${xs.map(card).join("")}</div></div>` : ""; }).join("")}
   </div>`;
-  el.querySelectorAll(".cmpc").forEach(b=>b.onclick=()=>{ S.filter.all="all"; S.sel.all=b.dataset.id; setView("all"); });
+  el.querySelectorAll(".cmpc").forEach(b=>b.onclick=()=>goCam(b.dataset.id));
 }
 
-document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>setView(t.dataset.view));
+document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>{ if(t.dataset.view==="tickets") TK_OPEN=null; setView(t.dataset.view); });
 document.addEventListener("keydown", e=>{
   if((e.key==="k"||e.code==="KeyK") && (e.metaKey||e.ctrlKey) || (e.key==="/" && !e.target.closest("input"))){ e.preventDefault(); openPal(); return; }
   if(!$("#pal").hidden){ palKey(e); return; }
-  if(S.view==="live" || e.target.closest("input,textarea") || e.metaKey || e.ctrlKey) return;
+  if(!FILTERS[S.view] || e.target.closest("input,textarea") || e.metaKey || e.ctrlKey) return;
   if(e.code==="KeyY" && $("#ok")){ e.preventDefault(); $("#ok").click(); return; }
   if(e.code==="KeyN" && $("#no")){ e.preventDefault(); $("#no").click(); return; }
   const k={ArrowDown:1,ArrowUp:-1,j:1,k:-1}[e.key]; if(!k) return;
@@ -760,9 +1123,10 @@ function palFill(){
     || `<li><span>Ничего не найдено</span></li>`;
   $("#pal-list").querySelectorAll("li[data-id]").forEach(li=>li.onclick=()=>palGo(li.dataset.id));
 }
-function palGo(id){ closePal(); const c=S.cams.find(x=>x.camera_id===id); if(!c) return;
-  S.view="all"; S.filter.all="all"; $("#v-list").hidden=false; $("#v-live").hidden=true; stopLive(); S.sel.all=id; renderHead(); renderList(); renderDetail();
+function palGo(id){ closePal(); goCam(id); }
+function goCam(id){ if(!S.cams.some(x=>x.camera_id===id)) return; S.filter.queue="every"; QST=null; S.sel.queue=id; setView("queue");
   document.querySelector(".row[aria-selected=true]")?.scrollIntoView({block:"center"}); }
+function goQueue(f){ S.filter.queue = ["all","done","every"].includes(f) ? f : "all"; QST = ["red","yellow","unknown","green"].includes(f) ? f : null; setView("queue"); }
 function palKey(e){
   if(e.key==="Escape"){ closePal(); return; }
   if(e.key==="Enter" && palItems[palIdx]){ e.preventDefault(); palGo(palItems[palIdx].camera_id); return; }
@@ -781,9 +1145,10 @@ function setTheme(t){ document.documentElement.dataset.theme=t; $("#theme").text
 $("#theme").onclick=()=>setTheme(document.documentElement.dataset.theme==="light" ? "dark" : "light");
 try{ setTheme(localStorage.getItem("vidit-theme") || "dark"); }catch(e){ setTheme("dark"); }
 if(new URLSearchParams(location.search).has("open")) document.querySelector('.tab[data-view=open]').hidden=false;
+if(new URLSearchParams(location.search).has("live")) document.querySelector('.tab[data-view=live]').hidden=false;   // живая камера (вебка) — только для показа
 if(new URLSearchParams(location.search).has("cmp")) document.querySelector('.tab[data-view=cmp]').hidden=false;   // внутреннее сравнение моделей
 
-(async()=>{ S.cams = await (await fetch("/api/cameras")).json(); setView("queue"); })();
+(async()=>{ S.cams = await (await fetch("/api/cameras")).json(); setView("home"); })();
 // есть ли локальный помощник (Ollama); если нет — поле вопроса просто не показываем
 var LLM=null, PLANS=null;
 fetch("/api/plans").then(r=>r.json()).then(j=>{ PLANS=j; }).catch(()=>{});   // цепочки проверок — с сервера, словарь один   // var, а не let: renderDetail может обратиться к LLM до этой строки
