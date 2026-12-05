@@ -27,30 +27,64 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 
 # тип дефекта -> (действие, можно ли удалённо, ONVIF-команда или None)
-# Кому уходит заявка. Ветки режет не подрядчик по камерам, а городская служба; то, что чинится удалённо,
-# сначала пробует инженер «Безопасного города», и только если не помогло — выезд подрядчика.
+# Кому уходит заявка. Всё, что касается камеры, сразу уходит подрядчику: у него свой доступ к камерам, и он сам решает,
+# исправить удалённо через свою систему или выехать. vidit в заявке подсказывает, что попробовать сначала (шаг REMOTE —
+# «удалённо, если у камеры есть такая функция»), и проверяет результат по новым снимкам. Ветки режет не подрядчик,
+# а городская служба. Кому что уходит (или всё в единое окно) настраивает заказчик — см. app/server.py, SETTINGS.
 CONTRACTOR = "подрядчик по обслуживанию камер"
 CITY = "городская служба: обрезка деревьев"
-REMOTE = "инженер «Безопасного города», удалённо"
+REMOTE = "подрядчик, удалённо через свою систему (если у камеры есть такая функция)"
 OPERATOR = "оператор"
+WHO_SHORT = {REMOTE: "подрядчик по обслуживанию камер", CONTRACTOR: "подрядчик по обслуживанию камер",
+             CITY: "городская служба", OPERATOR: "оператор"}            # кому уходит заявка
+STEP_SHORT = {REMOTE: "подрядчик, удалённо", CONTRACTOR: "подрядчик, на месте", CITY: "городская служба", OPERATOR: "оператор"}
+
+
+def recipient_of(who):
+    """Кому уходит заявка по шагу: удалённый шаг делает тот же подрядчик, через свою систему."""
+    return CONTRACTOR if who == REMOTE else who
 
 # Неисправность, как её назовёт эксплуатация
 FAULTS = {
-    "no_signal": "Нет изображения",
+    "no_signal": "Сигнал есть, изображения нет",
     "frozen": "Зависание видеопотока",
     "too_dark": "Не работает ИК-подсветка или закрыт объектив",
     "overexposed": "Засветка: сбита экспозиция или в объектив светит прожектор",
     "blur": "Сбит фокус",
-    "dirt": "Загрязнён купол или объектив",
-    "droplets_frost": "Капли или запотевание купола",
+    "dirt": "Грязный объектив или купол",
+    "droplets_frost": "Капли или затуманенность купола (возможна разгерметизация)",
     "low_res_stream": "Камера отдаёт поток низкого качества",
     "ir_stuck": "Завис ИК-фильтр: днём включён ночной режим",
-    "branches": "Ветка или листва вплотную к объективу",
-    "cobweb": "Паутина перед объективом",
-    "stripes": "Помехи в видеосигнале (полосы)",
+    "branches": "Препятствие в кадре: ветка или листва",
+    "cobweb": "Грязный объектив: паутина",
+    "stripes": "Помехи в видеосигнале (полосы, рябь)",
     "shift": "Сбит ракурс",
     "check": "Требует просмотра",
 }
+
+# Для перечня в интерфейсе (вкладка «Статистика») и README: группа, критичность, чем находим.
+# Критично — камера не показывает то, ради чего стоит; некритично — показывает, но хуже.
+# Погоду (дождь, снег, туман в кадре) дефектом камеры не считаем и не тревожим.
+GROUP = {"no_signal": "Нет изображения", "frozen": "Нет изображения", "too_dark": "Нет изображения",
+         "dirt": "Грязный объектив", "cobweb": "Грязный объектив",
+         "droplets_frost": "Купол: капли, затуманенность", "branches": "Препятствие в кадре",
+         "blur": "Настройки и ракурс", "overexposed": "Настройки и ракурс", "ir_stuck": "Настройки и ракурс", "shift": "Настройки и ракурс",
+         "stripes": "Видеопоток и помехи", "low_res_stream": "Видеопоток и помехи", "check": "Требует просмотра"}
+CRITICAL = {"no_signal", "frozen", "too_dark", "dirt", "droplets_frost", "branches", "blur", "shift"}
+HOW = {"no_signal": "правила: кадр чёрный, хотя сигнал есть",
+       "frozen": "правила: кадры серии не меняются",
+       "too_dark": "правила + нейросеть: ночью почти чёрный кадр",
+       "overexposed": "правила + нейросеть: пересвечена большая часть кадра",
+       "blur": "нейросеть + проверка чёткости краёв",
+       "dirt": "нейросеть + проверка контраста",
+       "droplets_frost": "нейросеть + проверка чёткости",
+       "low_res_stream": "нейросеть: мелкие детали теряются, поток низкого разрешения",
+       "ir_stuck": "правила: цвет кадра днём",
+       "branches": "нейросеть; ночью сначала исключаем конденсат",
+       "cobweb": "нейросеть, только ночью в ИК",
+       "stripes": "правила (полосы в кадре) + нейросеть",
+       "shift": "сверка с эталоном камеры",
+       "check": "правила заметили отклонение, нейросеть не подтвердила"}
 
 
 def step(cause, who, do, check, onvif=None):
@@ -61,8 +95,10 @@ def step(cause, who, do, check, onvif=None):
 AFTER = "кадр «после» от подрядчика: система сравнивает с порогами и эталоном, решает инженер"
 SHARP = "новый снимок через 2 мин: чёткость краёв не ниже 0,3"
 
-# Цепочка проверок: у одной картинки бывает несколько причин. Сначала то, что бесплатно и удалённо (команда камере
-# по ONVIF + новый снимок), и только если не помогло — выезд. Каждый следующий исполнитель видит, что уже пробовали.
+# Цепочка проверок: у одной картинки бывает несколько причин. Сначала то, что подрядчик может сделать удалённо через
+# свою систему (если у камеры есть такая функция), и только если не помогло или функции нет — выезд. Результат vidit
+# проверяет по новому снимку. Каждый следующий исполнитель видит, что уже пробовали. Поле onvif — справочно для
+# подрядчика (какая функция камеры нужна), сам vidit камерам команд не шлёт.
 PLANS = {
     "no_signal": [step("зависла камера или порт", REMOTE, "перезагрузить камеру / порт PoE", "через 3 мин от камеры снова идёт изображение", "SystemReboot"),
                   step("нет питания или обрыв линии", CONTRACTOR, "проверить питание и канал связи на месте", AFTER)],
@@ -104,6 +140,19 @@ def plan_summary(plan):
     return plan[0]["do"] + (f"; не помогло — {plan[1]['do']}" if len(plan) > 1 else "")
 
 
+def catalog():
+    """Перечень всего, что определяет vidit: для вкладки «Статистика» и README."""
+    out = []
+    for k in FAULTS:
+        if k == "check":
+            continue
+        p = PLANS[k]
+        out.append({"type": k, "fault": FAULTS[k], "group": GROUP[k], "critical": k in CRITICAL, "how": HOW[k],
+                    "first": p[0]["do"], "first_who": STEP_SHORT[p[0]["who"]],
+                    "then": p[1]["do"] if len(p) > 1 else None, "then_who": STEP_SHORT[p[1]["who"]] if len(p) > 1 else None})
+    return out
+
+
 # тип -> (неисправность; действие; первый шаг удалённый; команда ONVIF; кому первым) — собирается из FAULTS и PLANS,
 # чтобы словарь был один
 DEFECTS = {k: (FAULTS[k], plan_summary(PLANS[k]), PLANS[k][0]["who"] == REMOTE, PLANS[k][0]["onvif"], PLANS[k][0]["who"])
@@ -126,7 +175,8 @@ def defect(kind, severity, confidence, source, evidence="", area_pct=100.0):
     fault, action, remote, onvif, to = DEFECTS[kind]
     plan = PLANS[kind]
     return {"type": kind, "fault": fault, "severity": int(severity), "area_pct": area_pct, "action": action,
-            "remote_fixable": remote, "onvif": onvif, "recipient": to, "fallback": plan[1]["who"] if len(plan) > 1 else None,
+            "remote_fixable": remote, "onvif": onvif, "recipient": recipient_of(to),
+            "fallback": recipient_of(plan[1]["who"]) if len(plan) > 1 and recipient_of(plan[1]["who"]) != recipient_of(to) else None,
             "plan": plan, "confidence": round(float(confidence), 2), "source": source, "evidence": evidence}
 
 
@@ -156,6 +206,14 @@ INDOOR = 0.15        # CLIP zero-shot: p_outdoor ниже — камера то�
 # разметкой; настоящие случаи — ночью, когда ИК-подсветка отражается от нитей. Поэтому: только ночью, только если
 # держится всю серию, и не выше «под вопросом» — решает оператор.
 NIGHT_ONLY = {"cobweb"}
+# «Поток низкого качества» — глазами (05.12, части 1–3): из 12 «не видит» 7 камер видят нормально, 3 сомнительные,
+# у 2 другая поломка (битый поток, помеха у объектива). Как и паутина — не выше «под вопросом», решает оператор.
+YELLOW_ONLY = {"cobweb", "low_res_stream"}
+
+
+def cap_yellow(d):
+    """Тип, которому система пока не доверяет «не видит»: сила не выше 2 — камера попадёт только «под вопрос»."""
+    return dict(d, severity=min(d["severity"], 2), confidence=min(d["confidence"], 0.79)) if d["type"] in YELLOW_ONLY else d
 
 
 def sanity(found, a, m):
@@ -168,7 +226,7 @@ def sanity(found, a, m):
             if d["type"] in NIGHT_ONLY:
                 if a.light == "day" or m is None or not bool(m.alarm):
                     continue
-                d = dict(d, severity=min(d["severity"], 2), confidence=min(d["confidence"], 0.79))
+            d = cap_yellow(d)
             if indoor or (float(a.sharpness) > SHARP and d["type"] in BLURRY):
                 d = dict(d, severity=min(d["severity"], 2), confidence=min(d["confidence"], 0.79))
         out.append(d)
@@ -214,7 +272,7 @@ def camera_defects(a, m, rejected, crisp=None):
         if d["type"] == "branches" and a.light != "day":
             plan = PLANS["branches_night"]
             found[i] = dict(d, plan=plan, action=plan_summary(plan), remote_fixable=True, onvif=plan[0]["onvif"],
-                            recipient=plan[0]["who"], fallback=plan[1]["who"])
+                            recipient=recipient_of(plan[0]["who"]), fallback=plan[1]["who"])
     # один тип — одна запись, с максимальной уверенностью
     best = {}
     for d in found:
@@ -263,15 +321,15 @@ def main():
     ap.add_argument("--no-frames", action="store_true", help="не выгружать кадры-доказательства")
     args = ap.parse_args()
 
-    la = pd.read_csv(DATA / f"layer_a_part{args.part}.csv").set_index("camera_id")
+    la = pd.read_csv(DATA / f"layer_a_part{args.part}.csv", dtype={"camera_id": str}).set_index("camera_id")  # номера камер частей 1–3 — числа
     global DAY_CONTRAST
     DAY_CONTRAST = la[la.light == "day"].contrast.quantile([.1, .9]).tolist()
     mp = DATA / f"model_part{args.part}.csv"
-    model = pd.read_csv(mp).set_index("camera_id") if mp.exists() else None
+    model = pd.read_csv(mp, dtype={"camera_id": str}).set_index("camera_id") if mp.exists() else None
     sp = DATA / f"stripes_part{args.part}.csv"
-    stripes = pd.read_csv(sp).set_index("camera_id") if sp.exists() else pd.DataFrame(columns=["stripes", "stripe_score"])
+    stripes = pd.read_csv(sp, dtype={"camera_id": str}).set_index("camera_id") if sp.exists() else pd.DataFrame(columns=["stripes", "stripe_score"])
     fb = DATA / "operator_feedback.csv"
-    rejected = set(pd.read_csv(fb).query("verdict == 'normal'").camera_id) if fb.exists() else set()
+    rejected = set(pd.read_csv(fb, dtype={"camera_id": str}).query("verdict == 'normal'").camera_id) if fb.exists() else set()
     frames = DATA / "frames"
     frames.mkdir(exist_ok=True)
 

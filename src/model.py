@@ -15,6 +15,7 @@
     python src/model.py features "<папка части>" --part 4   # синтетика + признаки -> data/model_feats_part4.npz
     python src/model.py hard-normals "<папка части>" --part 4  # проверенные глазами «нормы» -> data/model_hard_part4.npz
     python src/model.py train --part 4                       # обучение + отчёт -> data/model.pkl, data/model_report.txt
+    python src/model.py train --part 1,2,3,4 --tag v3 --compare model_v2.pkl   # на всех частях, рядом со старой
     python src/model.py predict "<папка части>" --part 4    # реальные кадры -> data/model_part4.csv
 """
 import argparse
@@ -54,7 +55,7 @@ CLIP_STD = np.array([0.26862954, 0.26130258, 0.27577711], np.float32)
 
 def split_of(cam):
     """Стабильное разбиение по камерам: камера всегда целиком в train или целиком в test."""
-    h = int(hashlib.md5(cam.encode()).hexdigest(), 16) % 100
+    h = int(hashlib.md5(str(cam).encode()).hexdigest(), 16) % 100
     return "test" if h < TEST_SHARE * 100 else "train"
 
 
@@ -129,7 +130,7 @@ def embed(model, imgs):
 
 def clean_cameras(part):
     """Камеры без флагов слоя А и не из списка KNOWN_BAD — из них делаем синтетику."""
-    la = pd.read_csv(DATA / f"layer_a_part{part}.csv")
+    la = pd.read_csv(DATA / f"layer_a_part{part}.csv", dtype={"camera_id": str})
     flags = [c for c in la.columns if c.startswith("f_")]
     flagged = la[flags].fillna(False).astype(bool).any(axis=1) | la["unreadable"].fillna(False).astype(bool)
     return sorted(set(la.loc[~flagged, "camera_id"]) - KNOWN_BAD)
@@ -138,7 +139,7 @@ def clean_cameras(part):
 def cmd_features(args):
     """Синтетика + признаки. Считается кусками и умеет продолжать с места остановки
     (если прервать или упереться в --budget, повторный запуск досчитает остальное)."""
-    sample = pd.read_csv(DATA / f"sample_part{args.part}.csv")
+    sample = pd.read_csv(DATA / f"sample_part{args.part}.csv", dtype={"camera_id": str})
     cams = clean_cameras(args.part)
     raw = Path(args.raw_dir)
     types = args.types.split(",") if args.types else TYPES
@@ -179,7 +180,7 @@ def cmd_features(args):
     arrs = [np.load(f) for f in parts]
     np.savez_compressed(DATA / f"model_feats_part{args.part}{tag}.npz",
                         **{k: np.concatenate([a[k] for a in arrs]) for k in ("full", "crop", "metrics")})
-    pd.concat([pd.read_csv(f.with_suffix(".csv")) for f in parts]).to_csv(
+    pd.concat([pd.read_csv(f.with_suffix(".csv"), dtype={"camera_id": str}) for f in parts]).to_csv(
         DATA / f"model_meta_part{args.part}{tag}.csv", index=False)
     print("сохранено:", DATA / f"model_feats_part{args.part}{tag}.npz")
 
@@ -187,7 +188,7 @@ def cmd_features(args):
 def cmd_hard_normals(args):
     """«Трудные нормы»: камеры, которые слой А отметил, а проверка глазами признала нормальными
     (тёмный стадион ночью, стеклянные двери...). Без них модель не видит такие сцены как норму."""
-    sample = pd.read_csv(DATA / f"sample_part{args.part}.csv")
+    sample = pd.read_csv(DATA / f"sample_part{args.part}.csv", dtype={"camera_id": str})
     cams = sorted(set(sample.camera_id) - set(clean_cameras(args.part)) - KNOWN_BAD)
     raw = Path(args.raw_dir)
     rows, metr, imgs_f, imgs_c = [], [], [], []
@@ -223,18 +224,24 @@ def cmd_train(args):
     from sklearn.linear_model import LogisticRegression
     from sklearn.preprocessing import StandardScaler
 
-    # основной набор + дополнительные наборы новых дефектов (model_feats_part4_<tag>.npz) + трудные нормы
-    files = [(DATA / f"model_feats_part{args.part}.npz", DATA / f"model_meta_part{args.part}.csv")]
-    for extra in sorted(DATA.glob(f"model_feats_part{args.part}_*.npz")):
-        files.append((extra, DATA / extra.name.replace("model_feats", "model_meta").replace(".npz", ".csv")))
-    hard = DATA / f"model_hard_part{args.part}.npz"
-    if hard.exists():
-        files.append((hard, hard.with_suffix(".csv")))
+    parts = [int(x) for x in str(args.part).split(",")]
+    tag = f"_{args.tag}" if args.tag else ""
+    # по каждой части: основной набор + доп. наборы новых дефектов (model_feats_partN_<имя>.npz) + трудные нормы
+    files = []
+    for part in parts:
+        files.append((part, DATA / f"model_feats_part{part}.npz", DATA / f"model_meta_part{part}.csv"))
+        for extra in sorted(DATA.glob(f"model_feats_part{part}_*.npz")):
+            files.append((part, extra, DATA / extra.name.replace("model_feats", "model_meta").replace(".npz", ".csv")))
+        hard = DATA / f"model_hard_part{part}.npz"
+        if hard.exists():
+            files.append((part, hard, hard.with_suffix(".csv")))
     Xs, metas = [], []
-    for fx, fm in files:
+    for part, fx, fm in files:
         f = np.load(fx)
         Xs.append(feature_matrix(f["full"], f["crop"], f["metrics"]))
-        metas.append(pd.read_csv(fm))
+        m = pd.read_csv(fm, dtype={"camera_id": str})
+        m["part"] = part
+        metas.append(m)
     X, meta = np.vstack(Xs), pd.concat(metas, ignore_index=True)
     keep = ~meta.camera_id.isin(KNOWN_BAD).values          # камеры, где глазами нашли дефект, «нормой» быть не могут
     X, meta = X[keep], meta[keep].reset_index(drop=True)
@@ -245,7 +252,10 @@ def cmd_train(args):
 
     scaler = StandardScaler().fit(X[fit])
     clf = LogisticRegression(max_iter=3000, C=args.C, class_weight="balanced")
-    clf.fit(scaler.transform(X[fit]), meta.label[fit])
+    # «трудные нормы» (тёмный стадион, фары — проверены глазами) с весом: при обучении на многих частях их доля
+    # иначе падает, и модель снова путает тёмные ночные сцены с поломкой
+    w = np.where(meta.synth.values == "hard_normal", args.hard_weight, 1.0)
+    clf.fit(scaler.transform(X[fit]), meta.label[fit], sample_weight=w[fit])
     ni = list(clf.classes_).index("normal")
 
     # порог: на чистых кадрах validation-камер тревога не чаще, чем в args.fpr случаев
@@ -255,7 +265,7 @@ def cmd_train(args):
     from sklearn.linear_model import Ridge
     d = fit & (meta.label != "normal").values
     sev = Ridge(alpha=10.0).fit(scaler.transform(X[d]), meta.severity[d])
-    with open(DATA / "model.pkl", "wb") as fh:
+    with open(DATA / f"model{tag}.pkl", "wb") as fh:
         pickle.dump({"scaler": scaler, "clf": clf, "severity": sev, "metrics": METRICS, "threshold": thr}, fh)
 
     t = meta[te].copy()
@@ -293,9 +303,36 @@ def cmd_train(args):
     lines.append("")
     lines.append("ТИП среди пойманных: строки — правда, столбцы — ответ модели (доля, %):")
     lines.append((pd.crosstab(found.label, found.pred_type, normalize="index") * 100).round(0).to_string())
+    if len(parts) > 1:                                      # та же проверка — отдельно по каждой части
+        lines.append("")
+        lines.append("ПО ЧАСТЯМ (проверочные камеры каждой части):")
+        for part, g in t.groupby("part"):
+            lines.append(f"  часть {part}: {summary(g, 'found', 'pred_type')}")
+    if args.compare:                                        # старая модель на тех же проверочных кадрах
+        with open(DATA / args.compare, "rb") as fh:
+            old = pickle.load(fh)
+        Po = old["clf"].predict_proba(old["scaler"].transform(X[te]))
+        oi = list(old["clf"].classes_).index("normal")
+        t["old_found"] = (1 - Po[:, oi]) > old["threshold"]
+        Po[:, oi] = -1
+        t["old_type"] = np.array(old["clf"].classes_)[Po.argmax(axis=1)]
+        lines.append("")
+        lines.append(f"СРАВНЕНИЕ на тех же проверочных кадрах: {args.compare} -> model{tag}.pkl")
+        for name, g in [("все части", t)] + [(f"часть {p}", g) for p, g in t.groupby("part")]:
+            lines.append(f"  {name}:")
+            lines.append(f"    было:  {summary(g, 'old_found', 'old_type')}")
+            lines.append(f"    стало: {summary(g, 'found', 'pred_type')}")
     report = "\n".join(lines)
-    (DATA / "model_report.txt").write_text(report, encoding="utf-8")
+    (DATA / f"model_report{tag}.txt").write_text(report, encoding="utf-8")
     print(report)
+
+
+def summary(g, found, ptype):
+    """Одна строка: ложные тревоги на чистых кадрах, доля пойманных дефектов, верный тип среди пойманных."""
+    n, b = g[g.label == "normal"], g[g.label != "normal"]
+    c = b[b[found]]
+    return (f"ложных {n[found].mean():.1%} ({int(n[found].sum())} из {len(n)}), "
+            f"поймано {b[found].mean():.0%}, тип верный {(c[ptype] == c.label).mean():.1%}")
 
 
 def pick_frames(fr, n):
@@ -331,12 +368,13 @@ def aggregate(frames, threshold, need):
 
 def cmd_predict(args):
     import torch
-    with open(DATA / "model.pkl", "rb") as fh:
+    tag = f"_{args.tag}" if args.tag else ""
+    with open(DATA / f"model{tag}.pkl", "rb") as fh:
         m = pickle.load(fh)
-    sample = pd.read_csv(DATA / f"sample_part{args.part}.csv")
+    sample = pd.read_csv(DATA / f"sample_part{args.part}.csv", dtype={"camera_id": str})
     todo = pd.concat([pick_frames(fr, args.frames) for _, fr in sample.groupby("camera_id")]).reset_index(drop=True)
     # покадровые результаты копятся в файле: прогон можно прервать (--budget) и продолжить с того же места
-    fpath = DATA / f"model_frames_part{args.part}.csv"
+    fpath = DATA / f"model_frames_part{args.part}{tag}.csv"
     done = set(pd.read_csv(fpath).path) if fpath.exists() else set()
     todo = todo[~todo.path.isin(done)]
     print(f"кадров к проверке: {len(todo)} (уже готово: {len(done)})", flush=True)
@@ -388,11 +426,11 @@ def cmd_predict(args):
             flush()
         print(f"проверено {n} кадров за {time.time() - t0:.0f} с ({n / max(1e-9, time.time() - t0):.2f} кадр/с)")
 
-    frames = pd.read_csv(fpath)
+    frames = pd.read_csv(fpath, dtype={"camera_id": str})
     out = aggregate(frames, m["threshold"], args.need)
     out = out.merge(sample.drop_duplicates("camera_id")[["camera_id", "group"]], on="camera_id")
-    out.to_csv(DATA / f"model_part{args.part}.csv", index=False)
-    print(f"сохранено: data/model_part{args.part}.csv, камер: {len(out)}; тревога = дефект минимум на {args.need} кадрах серии")
+    out.to_csv(DATA / f"model_part{args.part}{tag}.csv", index=False)
+    print(f"сохранено: data/model_part{args.part}{tag}.csv, камер: {len(out)}; тревога = дефект минимум на {args.need} кадрах серии")
     print(f"тревог: {out.alarm.sum()} из {len(out)}")
     print(out[out.camera_id.isin(KNOWN_BAD)].sort_values("p_defect", ascending=False).to_string(index=False))
 
@@ -408,7 +446,10 @@ if __name__ == "__main__":
     a.add_argument("--types", default="", help="только эти дефекты через запятую (например stripes,branches)")
     a.add_argument("--tag", default="", help="имя дополнительного набора: без нормальных кадров, файлы с суффиксом _tag")
     b = sub.add_parser("train")
-    b.add_argument("--part", type=int, required=True)
+    b.add_argument("--part", required=True, help="номер части или несколько через запятую: 1,2,3,4")
+    b.add_argument("--tag", default="", help="имя версии: model_<tag>.pkl, model_report_<tag>.txt (без него — model.pkl)")
+    b.add_argument("--hard-weight", type=float, default=1.0, help="вес «трудных норм» при обучении (1 — как остальные)")
+    b.add_argument("--compare", default="", help="старая модель для сравнения на тех же кадрах, например model_v2.pkl")
     b.add_argument("--C", type=float, default=0.05, help="сила регуляризации (меньше = проще модель)")
     b.add_argument("--fpr", type=float, default=0.05, help="допустимая доля ложных тревог на чистых кадрах")
     h = sub.add_parser("hard-normals")
@@ -420,5 +461,6 @@ if __name__ == "__main__":
     c.add_argument("--frames", type=int, default=5, help="кадров на камеру, разнесённых по серии")
     c.add_argument("--need", type=int, default=4, help="тревога, только если дефект минимум на стольких кадрах")
     c.add_argument("--budget", type=int, default=0, help="остановиться через N секунд (потом продолжить)")
+    c.add_argument("--tag", default="", help="какую модель взять: model_<tag>.pkl; файлы результата с суффиксом _<tag>")
     args = ap.parse_args()
     {"features": cmd_features, "hard-normals": cmd_hard_normals, "train": cmd_train, "predict": cmd_predict}[args.cmd](args)

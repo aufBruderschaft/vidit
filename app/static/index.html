@@ -11,15 +11,15 @@
 /* vidit: монохромный интерфейс. Цвет есть только у уголков видоискателя — это и есть статус камеры:
    красный — не видит, жёлтый — под вопросом, зелёный — видит, серый — нет данных. */
 :root{
-  --bg:#08090a; --panel:#0e0f11; --raise:#15161a; --line:rgba(255,255,255,.08); --line-2:rgba(255,255,255,.14);
-  --text:#ededef; --text-2:#a0a0a8; --muted:#6c6c74;
-  --red:#ff5f57; --yellow:#febc2e; --green:#28c840; --none:#55555c;   /* три «светофора» — и больше цветов нет */
+  --bg:#08090a; --panel:#0e0f11; --raise:#15161a; --line:rgba(255,255,255,.12); --line-2:rgba(255,255,255,.2);
+  --text:#f4f4f6; --text-2:#c8c8cf; --muted:#9e9ea7;
+  --red:#ff5f57; --yellow:#febc2e; --green:#28c840; --none:#74747c;   /* три «светофора» — и больше цветов нет */
   --sans:"Geist","Inter",-apple-system,"Segoe UI",sans-serif; --mono:"Geist Mono","JetBrains Mono",ui-monospace,monospace;
   --hdr:52px;
 }
 [data-theme=light]{
   --bg:#f7f7f6; --panel:#ffffff; --raise:#efeff0; --line:rgba(0,0,0,.09); --line-2:rgba(0,0,0,.18);
-  --text:#111113; --text-2:#55555c; --muted:#86868d;
+  --text:#111113; --text-2:#3d3d44; --muted:#66666e;
   --red:#e5484d; --yellow:#f5a524; --green:#30a46c; --none:#a1a1aa;
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -136,6 +136,49 @@ h3{font-size:12.5px;font-weight:500;color:var(--muted);margin-bottom:6px}
 
 /* живая камера */
 .live{display:grid;grid-template-columns:1fr 360px;height:calc(100vh - var(--hdr))}
+.stv{height:calc(100vh - var(--hdr));overflow:auto;padding:26px 32px 64px}
+.stv .wrap{max-width:1180px;margin:0 auto;display:grid;gap:22px}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.kpi{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--panel)}
+.kpi b{display:block;font-size:30px;font-weight:600;line-height:1.1;color:var(--text)}
+.kpi span{font-size:13.5px;color:var(--text-2)}
+.kpi.red b{color:var(--red)}.kpi.yellow b{color:var(--yellow)}.kpi.green b{color:var(--green)}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.box{border:1px solid var(--line);border-radius:10px;padding:16px 18px;background:var(--panel)}
+.box h3{font-size:15px;font-weight:600;margin-bottom:4px;color:var(--text)}
+.box .sub{font-size:13px;color:var(--text-2);margin-bottom:12px}
+.hbar{display:grid;grid-template-columns:minmax(0,1fr) 150px 44px;gap:12px;align-items:center;font-size:13.5px;padding:5px 0}
+.hbar .l{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hbar .tr{height:8px;border-radius:4px;background:var(--raise);display:flex;overflow:hidden}
+.hbar .tr i{display:block;height:100%}
+.hbar .n{text-align:right;color:var(--text-2);font-variant-numeric:tabular-nums}
+.leg{display:flex;gap:16px;font-size:12.5px;color:var(--text-2);margin-top:10px}
+.leg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.tks{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 16px;margin-top:6px}
+.tks div{font-size:13px;color:var(--text-2)}.tks b{display:block;font-size:20px;font-weight:600;color:var(--text)}
+table.cat{width:100%;border-collapse:collapse;font-size:13.5px}
+table.cat th{text-align:left;font-weight:500;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--line-2)}
+table.cat td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top;color:var(--text-2)}
+table.cat td b{color:var(--text);font-weight:500}
+table.cat tr.grp td{color:var(--text);font-weight:600;padding-top:18px}
+table.cat .num{text-align:right;font-variant-numeric:tabular-nums}
+.crit{display:inline-block;font-size:12px;padding:1px 9px;border-radius:999px;border:1px solid var(--line-2);color:var(--text-2);white-space:nowrap}
+.crit.y{color:var(--red);border-color:var(--red)}
+.opts label{display:flex;gap:10px;align-items:flex-start;padding:7px 0;font-size:13.5px;color:var(--text);cursor:pointer}
+.opts input{margin-top:3px;accent-color:var(--yellow)}
+.snote{font-size:13px;color:var(--text-2);line-height:1.55}
+.cmpg{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.cmpc{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel);cursor:pointer;text-align:left;color:var(--text);font:inherit;padding:0}
+.cmpc:hover{border-color:var(--line-2)}
+.cmpc img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:var(--raise)}
+.cmpc .t{padding:9px 11px;font-size:13px;display:grid;gap:4px}
+.cmpc .t b{font-family:var(--mono);font-size:13px}
+.cmpc .ln{color:var(--text-2)}.cmpc .ln i{font-style:normal;font-weight:600}
+.eyeb{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid var(--line-2);color:var(--text-2);justify-self:start}
+.eyeb.n{color:var(--green);border-color:var(--green)}.eyeb.d{color:var(--red);border-color:var(--red)}
+table.vs{border-collapse:collapse;font-size:14px}table.vs td,table.vs th{padding:6px 14px;border-bottom:1px solid var(--line);text-align:right}
+table.vs th{color:var(--muted);font-weight:500}table.vs td:first-child,table.vs th:first-child{text-align:left;color:var(--text-2)}
+@media (max-width:900px){.kpis{grid-template-columns:repeat(2,1fr)}.g2{grid-template-columns:1fr}.stv{padding:18px}}
 .panel{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:16px 18px 28px}
 .steps{list-style:none;margin:4px 0 14px}
 .steps li{display:grid;grid-template-columns:20px 1fr;gap:10px;padding:9px 0;color:var(--muted);border-bottom:1px solid var(--line)}
@@ -180,6 +223,8 @@ h3{font-size:12.5px;font-weight:500;color:var(--muted);margin-bottom:6px}
     <button class="tab" data-view="queue">Очередь</button>
     <button class="tab" data-view="all">Все камеры</button>
     <button class="tab" data-view="live">Живая камера</button>
+    <button class="tab" data-view="stats">Статистика</button>
+    <button class="tab" data-view="cmp" hidden>Сравнение v3</button><!-- ВРЕМЕННО: видна только с ?cmp; удалить после решения про v3 -->
     <button class="tab" data-view="open" hidden>Открытые камеры</button>
   </nav>
   <div class="hstats" id="hstats"></div>
@@ -213,14 +258,17 @@ h3{font-size:12.5px;font-weight:500;color:var(--muted);margin-bottom:6px}
       <ol class="steps" id="lv-steps">
         <li data-step="ref"><span class="n">1</span><span><b>Эталон</b>запомнить, как камера должна видеть</span></li>
         <li data-step="confirm"><span class="n">2</span><span><b>Дефект</b>держится 10 с, оператор подтверждает</span></li>
-        <li data-step="remote"><span class="n">3</span><span><b>Удалённая проверка</b>команда камере, система сама смотрит новый кадр</span></li>
-        <li data-step="report"><span class="n">4</span><span><b>Заявка и отчёт подрядчика</b>только если удалённо не помогло</span></li>
+        <li data-step="remote"><span class="n">3</span><span><b>Заявка подрядчику</b>сначала пробует удалённо через свою систему, если у камеры есть функция; vidit смотрит новый кадр</span></li>
+        <li data-step="report"><span class="n">4</span><span><b>Выезд подрядчика</b>если удалённо не помогло; отчёт — кадр «после»</span></li>
         <li data-step="accept"><span class="n">5</span><span><b>Приёмка по кадру</b>сравнение «после» с эталоном, решает инженер</span></li>
       </ol>
       <div class="btns" id="lv-btns"></div>
       <div id="lv-result"></div>
     </aside>
   </section>
+
+  <section class="stv" id="v-stats" hidden></section>
+  <section class="stv" id="v-cmp" hidden></section><!-- ВРЕМЕННО: сравнение v2 и v3 -->
 </main>
 <div class="pal-back" id="pal" hidden><div class="pal" role="dialog" aria-label="Поиск камеры">
   <input id="pal-in" placeholder="Номер камеры или группа, например MAMONOVO#7" autocomplete="off"><ul id="pal-list" role="listbox"></ul></div></div>
@@ -228,9 +276,9 @@ h3{font-size:12.5px;font-weight:500;color:var(--muted);margin-bottom:6px}
 
 <script>
 // названия — как у эксплуатации: неисправность камеры, а не «как выглядит картинка»
-const TYPE_RU = {no_signal:"Нет изображения", frozen:"Зависание видеопотока", too_dark:"Не работает ИК-подсветка", overexposed:"Засветка, сбита экспозиция",
-  blur:"Сбит фокус", dirt:"Загрязнён купол", droplets_frost:"Капли или запотевание купола", low_res_stream:"Поток низкого качества",
-  ir_stuck:"Завис ИК-фильтр", branches:"Ветка или листва у объектива", cobweb:"Паутина", shift:"Сбит ракурс", stripes:"Помехи в видеосигнале", check:"Требует просмотра"};
+const TYPE_RU = {no_signal:"Сигнал есть, изображения нет", frozen:"Зависание видеопотока", too_dark:"Не работает ИК-подсветка", overexposed:"Засветка, сбита экспозиция",
+  blur:"Сбит фокус", dirt:"Грязный объектив", droplets_frost:"Капли или затуманенность купола", low_res_stream:"Поток низкого качества",
+  ir_stuck:"Завис ИК-фильтр", branches:"Препятствие: ветка или листва", cobweb:"Грязный объектив: паутина", shift:"Сбит ракурс", stripes:"Помехи в видеосигнале", check:"Требует просмотра"};
 const lc = s => s ? s[0].toLowerCase() + s.slice(1) : s;   // «Не работает ИК-…» -> «не работает ИК-…»
 const ASK = new URLSearchParams(location.search).has("ask");   // вопросы помощнику — только в режиме ?ask
 const STATUS_RU = {red:"Не видит", yellow:"Под вопросом", green:"Видит", unknown:"Нет данных"};
@@ -269,16 +317,20 @@ function renderHead(){
   let st = [];
   if(S.view==="open"){ const ch=Object.values(S.open.checks);
     st=[[(S.open.cams||[]).length,"камер"],[ch.length,"проверено"],[ch.filter(x=>x.status==="red").length,"не видят"],[ch.filter(x=>x.status==="yellow").length,"под вопросом"]]; }
-  else if(S.view!=="live"){ const n=s=>S.cams.filter(c=>c.status===s).length;
+  else if(S.view!=="live"){ const eff=c=>c.verdict?.verdict==="reject" ? "green" : c.verdict?.verdict==="report" ? "red" : c.status;   // с учётом решения оператора
+    const n=s=>S.cams.filter(c=>eff(c)===s).length;
     st=[[S.cams.length,"камер"],[n("red"),"не видят"],[n("yellow"),"под вопросом"],[n("unknown"),"нет данных"],[S.cams.filter(c=>c.verdict).length,"решено"]]; }
   $("#hstats").innerHTML = st.map(([n,l])=>`<span><b>${n}</b>${l}</span>`).join("");
 }
 
 function setView(v){
-  S.view=v; $("#v-list").hidden = v==="live"; $("#v-live").hidden = v!=="live";
+  const solo = ["live","stats","cmp"].includes(v);
+  S.view=v; $("#v-list").hidden = solo; $("#v-live").hidden = v!=="live"; $("#v-stats").hidden = v!=="stats"; $("#v-cmp").hidden = v!=="cmp";
   v==="live" ? startLive() : stopLive();
   if(v==="open" && !S.open.cams) loadOpen();
-  renderHead(); if(v!=="live") renderList(), renderDetail();
+  if(v==="stats") renderStats();
+  if(v==="cmp") renderCompare();
+  renderHead(); if(!solo) renderList(), renderDetail();
 }
 
 // ---------- список ----------
@@ -302,7 +354,7 @@ function camRow(c){ const d=c.defects[0];
   const sub = c.verdict?.verdict==="report" ? TYPE_RU[c.verdict.defect_type]+", отметил оператор" : d ? TYPE_RU[d.type] : c.status==="unknown" ? "нет данных" : "без замечаний";
   return `<button class="row${c.verdict?" done":""}" role="option" aria-selected="${c.camera_id===S.sel[S.view]}" data-id="${esc(c.camera_id)}">
     ${thumb("/"+esc(c.evidence_frame), ST[c.status])}
-    <span><span class="rid">${esc(c.camera_id)}</span><span class="rsub">${esc(sub)}</span></span><span class="rmeta">${LIGHT_RU[c.light]||""}</span></button>`; }
+    <span><span class="rid">${esc(c.camera_id)}</span><span class="rsub">${esc(sub)}</span></span><span class="rmeta">${c.part && c.part!==4 ? `ч.${c.part} · ` : ""}${LIGHT_RU[c.light]||""}</span></button>`; }
 function openRow(c){ const r=S.open.checks[c.id], busy=S.open.busy.has(c.id);
   const sub = busy ? "проверяю…" : r ? (r.defect ? TYPE_RU[r.defect] : STATUS_RU[r.status]) : "не проверена";
   return `<button class="row" role="option" aria-selected="${c.id===S.sel.open}" data-id="${esc(c.id)}">
@@ -331,10 +383,13 @@ function renderDetail(){
   const reason = rep ? lc(TYPE_RU[v.defect_type])+", отметил оператор" : c.defects[0] ? lc(TYPE_RU[c.defects[0].type]) : c.status==="unknown" ? "кадр повреждён" : "проверки проблем не нашли";
   const TAG = {confirm:"Подтверждено, заявка отправлена", reject:"Отмечено как норма", report:"Отмечено оператором, заявка отправлена"};
   const cs = v?.case, fixed = cs?.steps?.find(s=>s.status==="done");
-  const CASE_TAG = {remote:"Команда отправлена камере, ждём новый снимок", sent:`Заявка отправлена: ${cs?.steps?.[cs?.active]?.who || ""}`,
-    closed: fixed?.onvif ? "Исправлено удалённо, выезд не понадобился" : "Исправлено", engineer:"Все шаги не помогли — решает инженер"};
+  const CASE_TAG = {remote:"Заявка у подрядчика: пробует удалённо, ждём новый снимок", sent:`Заявка отправлена: ${v?.ticket?.recipient || cs?.steps?.[cs?.active]?.who || ""}`,
+    closed: fixed?.onvif ? "Исправлено удалённо, выезд не понадобился" : "Закрыто", engineer:"Все шаги не помогли — решает инженер",
+    verify:"Новый кадр в норме — подтвердите приёмку"};
   const tagText = cs ? CASE_TAG[cs.state] : TAG[v?.verdict];
-  const buttons = cs?.state==="remote"
+  const buttons = cs?.state==="verify"
+    ? `<button class="btn primary" id="acc-ok">Принять работы</button><button class="btn ghost" id="acc-no">Вернуть исполнителю</button><button class="btn link" id="undo">Отменить решение</button>`
+    : cs?.state==="remote"
     ? `<button class="btn primary" id="step-ok">Помогло</button><button class="btn ghost" id="step-no">Не помогло</button><button class="btn link" id="undo">Отменить решение</button>`
     : v ? `<button class="btn primary" id="next">Следующая камера<kbd>↓</kbd></button><button class="btn link" id="undo">Отменить решение</button>`
     : (c.defects.length || c.status==="unknown")
@@ -351,7 +406,7 @@ function renderDetail(){
       || (c.status==="unknown" ? actHtml(null,"проверка канала","проверить связь и питание, запросить свежий кадр")
          : c.defects.length ? actHtml(null,"проверка оператором","посмотреть кадр и решить, норма это или дефект") : actHtml(null,"действий не требуется","камера видит нормально"));
   $("#detail").innerHTML = `
-    <div class="dhead"><h1>${esc(c.camera_id)}</h1><p>${esc(c.group)}, снято ${when(c.checked_at)}, ${LIGHT_RU[c.light]||""}${c.is_outdoor===false?", в помещении":c.is_outdoor?", на улице":""}</p>
+    <div class="dhead"><h1>${esc(c.camera_id)}</h1><p>${esc(c.group)}, снято ${when(c.checked_at)}, ${LIGHT_RU[c.light]||""}${c.is_outdoor===false?", в помещении":c.is_outdoor?", на улице":""}${c.part ? `, часть ${c.part} выгрузки` : ""}${c.eye_checked===false ? " · глазами не проверено" : ""}</p>
       ${v?`<span class="tag">${esc(tagText)}</span>`:""}</div>
     <div class="frame vf" style="--st:${ST[status]}"><img src="/${esc(c.evidence_frame)}" alt="Кадр камеры ${esc(c.camera_id)}">${CORNERS}
       <div class="pill"><b>${STATUS_RU[status]}</b><span>${esc(reason)}</span></div></div>
@@ -362,8 +417,10 @@ function renderDetail(){
         placeholder="Спросить помощника про эту камеру: например, почему нужен выезд?"><button class="btn ghost" type="submit">Спросить</button></form>
       <p class="answer" id="ask-a" hidden></p>` : ""}
     ${v ? "" : `<div class="chooser" id="chooser" hidden><p>Что не так на кадре?</p><div class="chips">${REPORTABLE.map(t=>`<button class="chip" data-type="${t}">${TYPE_RU[t]}</button>`).join("")}</div></div>`}
-    <div class="more"><div><h3>Что найдено</h3>${faults}</div><div><h3>Что сделать</h3>${acts}${cs?.state==="remote" ? `<p class="note" style="font-size:12.5px;color:var(--muted)">Как система поймёт, что помогло: ${esc(cs.steps[cs.active].check)}. В прототипе камеры не подключены, поэтому результат нажимается вручную — это симуляция нового снимка.</p>` : ""}${v?.ticket ? ticketHtml(v.ticket, cs?.state==="remote" ? "Команда камере" : "Заявка") : ""}</div></div>`;
+    <div class="more"><div><h3>Что найдено</h3>${faults}</div><div><h3>Что сделать</h3>${acts}${cs?.state==="remote" ? `<p class="note" style="font-size:12.5px;color:var(--muted)">Как система поймёт, что помогло: ${esc(cs.steps[cs.active].check)}. В прототипе камеры не подключены, поэтому результат нажимается вручную — это симуляция нового снимка.</p>` : ""}${v?.ticket ? ticketHtml(v.ticket) : ""}</div></div>`;
   $("#step-ok")?.addEventListener("click", ()=>stepResult(true));
+  $("#acc-ok")?.addEventListener("click", ()=>acceptWork(true));
+  $("#acc-no")?.addEventListener("click", ()=>acceptWork(false));
   $("#step-no")?.addEventListener("click", ()=>stepResult(false));
   $("#ok")?.addEventListener("click", ()=>decide("confirm"));
   $("#no")?.addEventListener("click", ()=>decide("reject"));
@@ -380,16 +437,25 @@ function renderDetail(){
     catch(err){ a.textContent="Помощник не ответил: "+err.message; }
     btn.disabled=false; });
 }
-const actHtml = (cmd, how, what) => `<div class="act"><div class="how">${esc(how)}</div><div class="what">${esc(what)}</div>${cmd?`<div class="cmd">ONVIF: ${esc(cmd)}</div>`:""}</div>`;
+const actHtml = (cmd, how, what) => `<div class="act"><div class="how">${esc(how)}</div><div class="what">${esc(what)}</div></div>`;
 const ticketRows = t => [["Номер",t.number],["Создана",when(t.created_at)],["Камера",t.camera_id],["Объект",t.object],["Адрес",t.address],
-  ["Неисправность",t.fault],["Основание",t.evidence],["Проверяем причину",t.cause],["Работы",t.work],["Уже пробовали",t.tried],["Как поймём, что помогло",t.check],["Кому",t.recipient ? t.recipient + (t.fallback ? `; не поможет — ${t.fallback}` : "") : null],
-  ["Способ",t.method],["ONVIF",t.onvif],["Приоритет",t.priority],["Решение",t.basis],
+  ["Неисправность",t.fault],["Основание",t.evidence],["Проверяем причину",t.cause],["Работы",t.work],["Уже пробовали",t.tried],["Как поймём, что помогло",t.check],["Кому",t.recipient ? t.recipient + (!t.executor && t.fallback ? `; не поможет — ${t.fallback}` : "") : null],
+  ["Исполнитель (подсказка)", t.executor ? t.executor + (t.fallback ? `; не поможет — ${t.fallback}` : "") : null],
+  ["Способ",t.method],["Приоритет",t.priority],["Решение",t.basis],["Контроль",t.still],
   ["Отправлено", t.sent_at ? `${when(t.sent_at)}, ${t.channel}` : null],["Итог",t.result]].filter(r=>r[1]);
 const STEP_RU = {active:"сейчас", done:"помогло", failed:"не помогло"};
 // цепочка проверок: сначала дешёвое и удалённое, потом выезд; у каждого шага — какую причину проверяем и как поймём результат
 const planHtml = plan => `<ol class="steps">${plan.map((s,i)=>`<li class="${s.status==="active"?"now":s.status||""}"><span class="n">${s.status==="done"?"✓":i+1}</span>
   <span><b>${esc(s.do)}</b>${i===0?"сначала":"если не помогло"}: ${esc(s.who)}${STEP_RU[s.status]?` — ${STEP_RU[s.status]}`:""}
-  <span class="why">Проверяем причину: ${esc(s.cause)}. Как поймём, что помогло: ${esc(s.check)}</span>${s.onvif?`<span class="cmd">ONVIF: ${esc(s.onvif)}</span>`:""}</span></li>`).join("")}</ol>`;
+  <span class="why">Проверяем причину: ${esc(s.cause)}. Как поймём, что помогло: ${esc(s.check)}</span></span></li>`).join("")}</ol>`;
+async function acceptWork(ok){
+  const id=S.sel[S.view];
+  const r = await fetch(`/api/camera/${encodeURIComponent(id)}/accept`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ok})});
+  if(!r.ok){ toast("Не удалось сохранить: ошибка сервера " + r.status); return; }
+  S.cams.find(x=>x.camera_id===id).verdict = await r.json();
+  toast(ok ? "Работы приняты, заявка закрыта" : "Работы не приняты — заявка вернулась исполнителю");
+  renderHead(); renderList(); S.sel[S.view]=id; renderDetail();
+}
 async function stepResult(ok){
   const id=S.sel[S.view];
   const r = await fetch(`/api/camera/${encodeURIComponent(id)}/step`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ok})});
@@ -409,7 +475,8 @@ async function decide(verdict, defect_type=null){
   const r = await fetch(`/api/camera/${encodeURIComponent(id)}/verdict`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({verdict, defect_type})});
   if(!r.ok){ toast("Не удалось сохранить решение: ошибка сервера " + r.status); return; }
   const rec = await r.json(); const c = S.cams.find(x=>x.camera_id===id); c.verdict = verdict==="reset" ? null : rec;
-  toast(rec?.case?.state==="remote" ? `Команда камере: ${rec.ticket.work}. Выезд — только если не поможет` : rec?.ticket ? `Заявка ${rec.ticket.number} отправлена: ${rec.ticket.recipient}` : verdict==="reject" ? "Отмечено как норма: камера больше не попадёт в очередь" : "Решение отменено, заявка отозвана");
+  toast(rec?.duplicate ? "По камере уже есть открытая заявка: повтор отмечен, вторую не отправляем"
+    : rec?.case?.state==="remote" ? `Заявка ${rec.ticket.number}: ${rec.ticket.recipient} — сначала ${lc(rec.ticket.work)}` : rec?.ticket ? `Заявка ${rec.ticket.number} отправлена: ${rec.ticket.recipient}` : verdict==="reject" ? "Отмечено как норма: камера больше не попадёт в очередь" : "Решение отменено, заявка отозвана");
   S.sel[S.view]=id; renderHead(); renderList(); S.sel[S.view]=id; renderDetail();
 }
 
@@ -447,8 +514,9 @@ function renderOpen(){
 
 // ---------- живая камера ----------
 const CONFIRM_MS = 10000;   // столько отклонение должно держаться, чтобы стать тревогой
-const REMOTE_WAIT_MS = 6000; // через столько после удалённой команды система смотрит новый кадр (на улице — минуты)
-function liveTicket(s){ LV.ticket={number:LV.number, reason:LV.fault||LV.reason, recipient:s?.who||"подрядчик по обслуживанию камер", work:s?.do||"",
+const REMOTE_WAIT_MS = 6000; // через столько после удалённой попытки подрядчика система смотрит новый кадр (на улице — минуты)
+const WHO = w => !w || w===PLANS?.remote ? (PLANS?.contractor || "подрядчик по обслуживанию камер") : w;   // удалённый шаг — тот же подрядчик
+function liveTicket(s){ LV.ticket={number:LV.number, reason:LV.fault||LV.reason, recipient:WHO(s?.who), work:s?.do||"",
   tried:LV.case.history.join("; ")||null}; LV.step="ticket"; }
 const LV = {stream:null, ref:null, refImg:null, beforeImg:null, afterImg:null, step:"ref", status:null, reason:"", pending:null, streak:0, ticket:null, result:null, timer:null, raf:null};
 const G = {w:320, h:180};
@@ -525,7 +593,7 @@ function renderLive(){
   if(!LV.ref) b=`<button class="btn primary" id="lv-ref">Запомнить эталон</button>`;
   else if(LV.step==="watch") b = LV.status!=="green" ? `<button class="btn primary" id="lv-ticket">Подтвердить дефект</button><button class="btn link" id="lv-ref">Новый эталон</button>`
                                                      : `<button class="btn ghost" id="lv-ref">Запомнить эталон заново</button>`;
-  else if(LV.step==="remote") b=`<button class="btn ghost" disabled>Команда отправлена, проверяю новый кадр…</button>`;
+  else if(LV.step==="remote") b=`<button class="btn ghost" disabled>Подрядчик пробует удалённо, проверяю новый кадр…</button>`;
   else if(LV.step==="ticket") b=`<button class="btn primary" id="lv-report">Подрядчик отчитался о работах</button>`;
   else if(LV.step==="report") b = LV.result ? `<button class="btn primary" id="lv-accept">Принять работы</button><button class="btn ghost" id="lv-return">Вернуть подрядчику</button>`
                                             : `<button class="btn ghost" disabled>Проверяю кадр «после»…</button>`;
@@ -533,15 +601,15 @@ function renderLive(){
   $("#lv-btns").innerHTML=b;
   $("#lv-ref")?.addEventListener("click", setRef);
   $("#lv-ticket")?.addEventListener("click", ()=>{
-    // цепочка: удалённая команда -> через REMOTE_WAIT_MS система сама смотрит кадр -> помогло: закрыто; нет: заявка подрядчику
+    // заявка сразу подрядчику: он пробует удалённо -> через REMOTE_WAIT_MS система сама смотрит кадр -> помогло: закрыто; нет: заявка подрядчику
     const plan=(PLANS?.plans?.[LV.kind]||[]).map(s=>({...s}));
     LV.case={steps:plan, history:[]}; LV.fault=LV.reason; LV.number=`VID-LIVE-${String(Date.now()).slice(-5)}`; LV.beforeImg=LV.beforeImg||snapshot();
     if(plan[0] && plan[0].who===PLANS.remote){
-      LV.step="remote"; toast(`Команда камере: ${plan[0].do}`); renderLive();
+      LV.step="remote"; toast(`Заявка ${LV.number} — подрядчику. Сначала удалённо: ${plan[0].do}`); renderLive();
       setTimeout(()=>{ if(LV.step!=="remote") return;
-        if(LV.status==="green"){ LV.ticket={number:LV.number, reason:LV.fault, recipient:plan[0].who, work:plan[0].do}; LV.step="done";
+        if(LV.status==="green"){ LV.ticket={number:LV.number, reason:LV.fault, recipient:WHO(plan[0].who), work:plan[0].do}; LV.step="done";
           LV.result={remote:true, ok:true, text:`кадр снова как в эталоне`, final:"Исправлено удалённо, выезд не понадобился"}; toast("Помогло удалённо: выезд не нужен"); }
-        else { LV.case.history.push(`${plan[0].do} — не помогло`); liveTicket(plan[1]); toast(`Удалённо не помогло — заявка: ${LV.ticket.recipient}`); }
+        else { LV.case.history.push(`${plan[0].do} — не помогло`); liveTicket(plan[1]); toast(`Удалённо не помогло — подрядчик едет на место: ${plan[1]?.do || "осмотр"}`); }
         renderLive(); }, REMOTE_WAIT_MS);
     } else { liveTicket(plan[0]); toast(`Заявка ${LV.ticket.number} отправлена: ${LV.ticket.recipient}`); renderLive(); } });
   $("#lv-report")?.addEventListener("click", ()=>{ LV.step="report"; LV.result=null; renderLive();
@@ -550,9 +618,9 @@ function renderLive(){
   $("#lv-accept")?.addEventListener("click", ()=>{ LV.step="done"; LV.result.final="Работы приняты, заявка закрыта"; renderLive(); });
   $("#lv-return")?.addEventListener("click", ()=>{ LV.step="ticket"; LV.result=null; LV.afterImg=null; toast("Заявка возвращена подрядчику"); renderLive(); });
   const imgs=[["Эталон",LV.refImg],["До",LV.beforeImg],["После",LV.afterImg]].filter(x=>x[1]);
-  $("#lv-result").innerHTML = (LV.ticket ? `<div class="ticket"><h4>${LV.ticket.recipient===PLANS?.remote ? "Команда камере" : "Заявка"} ${esc(LV.ticket.number)}</h4><dl><dt>Неисправность</dt><dd>${esc(LV.ticket.reason)}</dd>
+  $("#lv-result").innerHTML = (LV.ticket ? `<div class="ticket"><h4>Заявка ${esc(LV.ticket.number)}</h4><dl><dt>Неисправность</dt><dd>${esc(LV.ticket.reason)}</dd>
       ${LV.ticket.recipient?`<dt>Кому</dt><dd>${esc(LV.ticket.recipient)}</dd>`:""}${LV.ticket.work?`<dt>Работы</dt><dd>${esc(LV.ticket.work)}</dd>`:""}${LV.ticket.tried?`<dt>Уже пробовали</dt><dd>${esc(LV.ticket.tried)}</dd>`:""}
-      <dt>Основание</dt><dd>автоматическая проверка vidit, подтверждено оператором</dd>${LV.result?`<dt>${LV.result.remote?"Проверка после команды":"Проверка «после»"}</dt><dd>${esc(LV.result.text)}</dd>`:""}
+      <dt>Основание</dt><dd>автоматическая проверка vidit, подтверждено оператором</dd>${LV.result?`<dt>${LV.result.remote?"Проверка после удалённой попытки":"Проверка «после»"}</dt><dd>${esc(LV.result.text)}</dd>`:""}
       ${LV.result?.final?`<dt>Итог</dt><dd>${esc(LV.result.final)}</dd>`:""}</dl></div>` : "")
     + (imgs.length>1 ? `<div class="trio">${imgs.map(([t,s])=>`<figure><img src="${s}" alt=""><figcaption>${t}</figcaption></figure>`).join("")}</div>` : "");
 }
@@ -568,6 +636,107 @@ async function startLive(){
 function stopLive(){ clearInterval(LV.timer); cancelAnimationFrame(LV.raf); LV.stream?.getTracks().forEach(t=>t.stop()); LV.stream=null; }
 
 // ---------- запуск ----------
+// ---------- статистика и перечень дефектов (по выгрузке, что уже есть) ----------
+async function renderStats(){
+  const el=$("#v-stats");
+  if(!el.innerHTML) el.innerHTML=`<p class="empty">Считаю статистику…</p>`;
+  let s, st;
+  // цифры считает src/report.py (python src/report.py), сайт только читает готовый файл
+  try{ const r = await fetch(`/static/report/stats.json?t=${Date.now()}`); if(!r.ok) throw new Error("нет файла сводки");
+    s = await r.json(); }
+  catch(e){ el.innerHTML=`<p class="empty">Статистика не загрузилась (${esc(e.message)}). Запустите в папке проекта: python src/report.py — и обновите страницу.</p>`; return; }
+  try{ const r = await fetch("/api/settings"); if(!r.ok) throw 0; st = await r.json(); }
+  catch(e){ st = {value: s.settings, options: {routing:{by_type:"По типу неисправности: камеры — подрядчику, ветки — городской службе", single_window:"Всё в единое окно «Безопасного города», дальше распределяют там"},
+    close:{auto:"Автоматически: пришёл кадр в норме — заявка закрыта", auto_confirm:"Кадр в норме — заявка ждёт подтверждения человеком"}}, offline:true}; }
+  const pct = (a,b)=> b ? Math.round(a*100/b) : 0;
+  const n = k => s.status[k] || 0;
+  const bar = (label, segs, num, max) => `<div class="hbar"><span class="l" title="${esc(label)}">${esc(label)}</span><span class="tr">${
+    segs.map(([v,c])=>`<i style="width:${max ? v*100/max : 0}%;background:${c}"></i>`).join("")}</span><span class="n">${num}</span></div>`;
+  const maxT = Math.max(1, ...s.by_type.map(x=>x.red+x.yellow));
+  const types = s.by_type.map(x=>bar(x.fault, [[x.red,"var(--red)"],[x.yellow,"var(--yellow)"]], x.red+x.yellow, maxT)).join("");
+  const maxW = Math.max(1, ...s.who.map(x=>x.n));
+  const who = s.who.map(x=>bar(x.who, [[x.n,"var(--text-2)"]], x.n, maxW)).join("");
+  const light = ["day","twilight","night"].map(k=>{ const x=s.light[k]; return bar(`${LIGHT_RU[k]}: ${x.problems} из ${x.total}`, [[x.problems,"var(--yellow)"]], `${pct(x.problems,x.total)}%`, x.total); }).join("");
+  const groups = s.groups.map(g=>bar(`${g.group}: ${g.problems} из ${g.total}`, [[g.problems,"var(--yellow)"]], `${pct(g.problems,g.total)}%`, g.total)).join("");
+  const t = s.tickets;
+  const byG = {}; s.catalog.forEach(x=>(byG[x.group] = byG[x.group] || []).push(x));
+  const cat = Object.entries(byG).map(([g,xs])=>`<tr class="grp"><td colspan="5">${esc(g)}</td></tr>` + xs.map(x=>`<tr>
+    <td><b>${esc(x.fault)}</b></td><td><span class="crit ${x.critical?"y":""}">${x.critical?"критично":"некритично"}</span></td>
+    <td>${esc(x.how)}</td><td>${esc(x.first)} — ${esc(x.first_who)}${x.then?`<br>не помогло: ${esc(x.then)} — ${esc(x.then_who)}`:""}</td>
+    <td class="num">${x.found || "—"}</td></tr>`).join("")).join("");
+  const radio = k => Object.entries(st.options[k]).map(([v,l])=>`<label><input type="radio" name="${k}" value="${v}" ${st.value[k]===v?"checked":""}><span>${esc(l)}</span></label>`).join("");
+  const per = s.period ? `${when(s.period[0])} — ${when(s.period[1])}` : "";
+  el.innerHTML = `<div class="wrap">
+    <div class="dhead"><h1 style="font-family:var(--sans)">Статистика</h1><p>${s.total} камер «Безопасного города», снимки ${per}</p></div>
+    <div class="kpis">
+      <div class="kpi red"><b>${n("red")}</b><span>не видят</span></div><div class="kpi yellow"><b>${n("yellow")}</b><span>под вопросом</span></div>
+      <div class="kpi green"><b>${n("green")}</b><span>видят</span></div><div class="kpi"><b>${n("unknown")}</b><span>нет данных</span></div>
+      <div class="kpi"><b>${pct(n("green"), s.total)}%</b><span>камер исправны</span></div></div>
+    <div class="g2">
+      <div class="box"><h3>Неисправности</h3><p class="sub">критично — ${s.critical} камер (не показывают нужное), некритично — ${s.noncritical} (показывают хуже)</p>${types}
+        <div class="leg"><span><i style="background:var(--red)"></i>не видит</span><span><i style="background:var(--yellow)"></i>под вопросом</span></div></div>
+      <div class="box"><h3>Кому уходят заявки</h3><p class="sub">${st.value.routing==="single_window" ? "сейчас всё уходит в единое окно" : "по типу неисправности; переключается ниже, в настройках"}</p>${who}
+        <h3 style="margin-top:18px">Заявки</h3><div class="tks">
+          <div><b>${t.sent}</b>отправлено</div><div><b>${t.open}</b>на контроле</div><div><b>${t.verify}</b>ждут подтверждения</div>
+          <div><b>${t.closed}</b>закрыто</div><div><b>${t.normal}</b>отмечено нормой</div><div><b>${t.repeats}</b>повторов не отправлено</div></div></div>
+    </div>
+    <div class="g2">
+      <div class="box"><h3>День, сумерки, ночь</h3><p class="sub">доля камер с проблемой</p>${light}</div>
+      <div class="box"><h3>Объекты с наибольшим числом проблем</h3><p class="sub">доля камер объекта с проблемой</p>${groups}</div>
+    </div>
+    ${(s.by_part||[]).length > 1 ? `<div class="box"><h3>По частям выгрузки</h3><p class="sub">доля проблемных камер по частям — проверка, что система ведёт себя одинаково на разных данных</p>
+      <table class="cat"><thead><tr><th>Часть</th><th class="num">Камер</th><th class="num">Не видят</th><th class="num">Под вопросом</th><th class="num">Видят</th><th class="num">В очереди</th><th>Модель</th><th>Глазами</th></tr></thead><tbody>
+      ${s.by_part.map(p=>`<tr><td><b>часть ${p.part}</b></td><td class="num">${p.total}</td><td class="num">${p.red}</td><td class="num">${p.yellow}</td><td class="num">${p.green}</td>
+        <td class="num">${pct(p.red+p.yellow, p.total)}%</td><td>${esc(p.model)}</td><td>${p.eye_checked ? "красные проверены" : `красных проверено ${p.red_checked} из ${p.red}`}</td></tr>`).join("")}</tbody></table>
+      <p class="snote" style="margin-top:10px">В части 4 очередь короче, потому что 64 камеры уже отмечены глазами как норма и больше не тревожат. Без этой отметки в очереди части 4 было бы около 21% — не меньше, чем в частях 1–3.</p></div>` : ""}
+    <p class="snote">Сейчас статистика — по одной выгрузке: у каждой камеры серия снимков примерно за 12 минут. При ежедневных снимках те же цифры считаются за день, неделю и месяц, плюс время простоя каждой камеры — с этим можно идти к подрядчику.</p>
+    <div class="box"><h3>Что определяет vidit</h3><p class="sub">${s.catalog.length} неисправностей. «Найдено» — у скольких камер текущей выгрузки vidit её увидел</p>
+      <table class="cat"><thead><tr><th>Неисправность</th><th>Критичность</th><th>Как находим</th><th>Что сделать</th><th class="num">Найдено</th></tr></thead><tbody>${cat}</tbody></table>
+      <p class="snote" style="margin-top:12px">Погоду не считаем неисправностью: дождь, снег и туман в кадре тревоги не поднимают. Разбитый купол и повреждение корпуса отдельно пока не различаем: сверка с эталоном покажет отклонение, причину уточняет оператор.</p></div>
+    <div class="box"><h3>Настройки заказчика</h3><div class="g2 opts"><div><p class="sub">Кому уходят заявки</p>${radio("routing")}</div><div><p class="sub">Как закрывается заявка</p>${radio("close")}</div></div>
+      <p class="snote">${st.offline ? "Менять настройки можно после перезапуска сервера (python app/server.py). " : ""}По камере с открытой заявкой вторую vidit не отправляет — отмечает повтор. Пришёл кадр в норме — заявка закрывается так, как выбрано здесь.</p></div>
+  </div>`;
+  el.querySelectorAll(".opts input").forEach(i=>i.onchange=async()=>{
+    const r = await fetch("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({[i.name]: i.value})});
+    toast(r.ok ? "Настройка сохранена: действует для новых заявок" : "Не удалось сохранить настройку: ошибка сервера " + r.status); renderStats(); });
+}
+
+// ---------- ВРЕМЕННО: сравнение v2 (в работе) и v3 (ночное дообучение) на части 4 — удалить после решения ----------
+async function renderCompare(){
+  const el=$("#v-cmp");
+  if(!el.innerHTML) el.innerHTML=`<p class="empty">Загружаю сравнение…</p>`;
+  const r = await fetch(`/static/report/compare_v3.json?t=${Date.now()}`);   // считает src/report.py
+  if(!r.ok){ el.innerHTML=`<p class="empty">Нет файла сравнения. Запустите в папке проекта: python src/report.py — и обновите страницу.</p>`; return; }
+  const s = await r.json(), e = s.eye;
+  const ln = (k,x) => `<span class="ln">${k}: <i style="color:${ST[x.status]}">${STATUS_RU[x.status]}</i>${x.types.length ? " · " + esc(x.types.map(t=>TYPE_RU[t]||t).join(", ")) : ""}</span>`;
+  const card = x => `<button class="cmpc" data-id="${esc(x.camera_id)}"><img loading="lazy" src="/${esc(x.frame)}" alt="">
+    <span class="t"><b>${esc(x.camera_id)}</b>${ln("v2",x.v2)}${ln("v3",x.v3)}
+    ${x.eye==="normal" ? `<span class="eyeb n">глазами: норма</span>` : x.eye==="defect" ? `<span class="eyeb d">глазами: дефект</span>` : ""}
+    <span class="ln">${LIGHT_RU[x.light]||""}</span></span></button>`;
+  const G = [["red","Меняется «Не видит»","самое важное: подтверждённые дефекты и новые красные"],
+             ["new","Новые в очереди у v3","у v2 этих камер в очереди не было"],
+             ["left","Ушли из очереди у v3","v2 держала их «под вопросом», v3 считает нормой"],
+             ["type","Поменялся тип неисправности","камера в очереди у обеих, причина другая"]];
+  const c = k => [s.counts.v2[k]||0, s.counts.v3[k]||0];
+  el.innerHTML = `<div class="wrap">
+    <div class="dhead"><h1 style="font-family:var(--sans)">Сравнение моделей на части 4</h1><p>v2 — сейчас в работе; v3 — дообучена ночью на частях 1–4. Вкладка временная.</p></div>
+    <div class="g2">
+      <div class="box"><h3>Очередь части 4</h3><p class="sub">у ${s.rows.length} камер отличается статус или тип</p>
+        <table class="vs"><tr><th></th><th>v2</th><th>v3</th></tr>
+        ${[["red","не видят"],["yellow","под вопросом"],["green","видят"],["unknown","нет данных"]].map(([k,l])=>`<tr><td>${l}</td><td>${c(k)[0]}</td><td>${c(k)[1]}</td></tr>`).join("")}</table></div>
+      <div class="box"><h3>Камеры, проверенные глазами</h3><p class="sub">настоящие кадры — главное мерило</p>
+        <table class="vs"><tr><th></th><th>v2</th><th>v3</th></tr>
+        <tr><td>подтверждённые дефекты остались «Не видит»</td><td>${e.bad} из ${e.bad}</td><td>${e.bad_red_v3} из ${e.bad}</td></tr>
+        <tr><td>подтверждённые дефекты остались в очереди</td><td>${e.bad} из ${e.bad}</td><td>${e.bad_flag_v3} из ${e.bad}</td></tr>
+        <tr><td>отмеченные нормой попали в очередь</td><td>${e.normal_flag_v2} из ${e.normal}</td><td>${e.normal_flag_v3} из ${e.normal}</td></tr>
+        <tr><td>…из них как «Не видит»</td><td>${e.normal_red_v2}</td><td>${e.normal_red_v3}</td></tr></table></div>
+    </div>
+    ${s.synth.length ? `<div class="box"><h3>На искусственных дефектах (проверочные камеры частей 1–4)</h3><p class="sub">одинаковые кадры для обеих моделей; «было» — v2, «стало» — v3</p><pre class="snote" style="white-space:pre-wrap;font-family:var(--mono);font-size:12.5px">${esc(s.synth.join("\n"))}</pre></div>` : ""}
+    ${G.map(([k,t,sub])=>{ const xs=s.rows.filter(x=>x.group===k); return xs.length ? `<div class="box"><h3>${t} — ${xs.length}</h3><p class="sub">${sub}. Нажмите на камеру — откроется её кадр.</p><div class="cmpg">${xs.map(card).join("")}</div></div>` : ""; }).join("")}
+  </div>`;
+  el.querySelectorAll(".cmpc").forEach(b=>b.onclick=()=>{ S.filter.all="all"; S.sel.all=b.dataset.id; setView("all"); });
+}
+
 document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>setView(t.dataset.view));
 document.addEventListener("keydown", e=>{
   if((e.key==="k"||e.code==="KeyK") && (e.metaKey||e.ctrlKey) || (e.key==="/" && !e.target.closest("input"))){ e.preventDefault(); openPal(); return; }
@@ -612,6 +781,7 @@ function setTheme(t){ document.documentElement.dataset.theme=t; $("#theme").text
 $("#theme").onclick=()=>setTheme(document.documentElement.dataset.theme==="light" ? "dark" : "light");
 try{ setTheme(localStorage.getItem("vidit-theme") || "dark"); }catch(e){ setTheme("dark"); }
 if(new URLSearchParams(location.search).has("open")) document.querySelector('.tab[data-view=open]').hidden=false;
+if(new URLSearchParams(location.search).has("cmp")) document.querySelector('.tab[data-view=cmp]').hidden=false;   // внутреннее сравнение моделей
 
 (async()=>{ S.cams = await (await fetch("/api/cameras")).json(); setView("queue"); })();
 // есть ли локальный помощник (Ollama); если нет — поле вопроса просто не показываем

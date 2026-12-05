@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-from findings import DEFECTS, FAULTS, PLANS, REMOTE  # noqa: E402  (словари неисправностей и цепочек проверок — одни на весь проект)
+from findings import CITY, CONTRACTOR, DEFECTS, FAULTS, PLANS, REMOTE, WHO_SHORT, recipient_of  # noqa: E402  (словари неисправностей и цепочек — одни на весь проект)
 
 DATA = ROOT / "data"
 STATIC = Path(__file__).resolve().parent / "static"
@@ -35,7 +35,18 @@ KGD = dt.timezone(dt.timedelta(hours=2))
 TYPE_RU = {k: v[0] for k, v in DEFECTS.items()}
 OUTBOX = DATA / "outbox"
 CHANNEL = "папка outbox (заглушка: на её месте почта или API получателя)"
-CHANNEL_ONVIF = "команда камере по ONVIF (заглушка: в прототипе камеры не подключены, команда пишется в outbox)"
+
+# Настройки заказчика: кому уходят заявки и как они закрываются. Меняются во вкладке «Статистика» → «Настройки».
+SETTINGS = DATA / "settings.json"
+SINGLE_WINDOW = "единое окно «Безопасного города» (дальше распределяют там)"
+DEFAULT_SETTINGS = {"routing": "by_type", "close": "auto_confirm"}
+SETTINGS_RU = {
+    "routing": {"by_type": "По типу неисправности: камеры — подрядчику, ветки — городской службе",
+                "single_window": "Всё в единое окно «Безопасного города», дальше распределяют там"},
+    "close": {"auto": "Автоматически: пришёл кадр в норме — заявка закрыта",
+              "auto_confirm": "Кадр в норме — заявка ждёт подтверждения человеком"},
+}
+OPEN = {"remote", "sent", "engineer", "verify"}       # заявка открыта: камера на контроле, повторно не отправляем
 
 app = FastAPI(title="vidit")
 
@@ -54,6 +65,11 @@ def load_verdicts():
 
 def save_verdicts(v):
     VERDICTS.write_text(json.dumps(v, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def load_settings():
+    s = json.loads(SETTINGS.read_text(encoding="utf-8")) if SETTINGS.exists() else {}
+    return {k: s.get(k, d) if s.get(k) in SETTINGS_RU[k] else d for k, d in DEFAULT_SETTINGS.items()}
 
 
 def make_ticket(cam, number):
@@ -76,8 +92,7 @@ def make_ticket(cam, number):
         "work": main["action"] if main else ("проверить канал связи и питание камеры" if unknown else "осмотр"),
         "recipient": (main or {}).get("recipient") or DEFECTS["no_signal"][4],
         "fallback": (main or {}).get("fallback"),
-        "method": "удалённо, без выезда" if remote else "выезд",
-        "onvif": main.get("onvif") if remote else None,
+        "method": "удалённо через систему подрядчика, без выезда" if remote else "выезд",
         "priority": "высокий" if high else "обычный",
         "frame": cam["evidence_frame"],
         "basis": "автоматическая проверка vidit, подтверждено оператором",
@@ -88,7 +103,7 @@ def send_ticket(t):
     """«Отправка» заявки получателю. Сейчас — файл в outbox/<получатель>/; почта или API получателя — заменой этой функции."""
     folder = OUTBOX / re.sub(r"[^\w-]+", "_", t["recipient"]).strip("_")
     folder.mkdir(parents=True, exist_ok=True)
-    t["sent_at"], t["channel"] = now(), CHANNEL_ONVIF if t["recipient"] == REMOTE else CHANNEL
+    t["sent_at"], t["channel"] = now(), CHANNEL
     (folder / f"{t['number']}.json").write_text(json.dumps(t, ensure_ascii=False, indent=1), encoding="utf-8")
     return t
 
@@ -112,16 +127,36 @@ def plan_of(cam):
 
 
 def start_case(cam, number, basis=None):
-    """Оператор подтвердил: начинаем с первого шага цепочки."""
+    """Оператор подтвердил: заявка сразу уходит исполнителю — подрядчику (ветки — городской службе). Подрядчик сам решает,
+    исправить удалённо через свою систему или выехать; в заявке — что попробовать сначала и что потом.
+    Камера встаёт на контроль: запоминаем снимок, по которому открыта заявка, — новые снимки сверяет reconcile()."""
     t = make_ticket(cam, number)
     if basis:
         t["basis"] = basis
-    case = {"steps": [dict(x, status="pending") for x in plan_of(cam)], "history": [], "state": "open"}
-    return activate(case, t, 0)
+    steps = [dict(x, status="pending") for x in plan_of(cam)]
+    case = {"steps": steps, "history": [], "state": "sent", "active": None, "seen_at": cam.get("checked_at"), "repeats": 0}
+    if steps:
+        to = recipient_of(steps[0]["who"])
+        todo = []
+        for i, st in enumerate(steps):
+            who = recipient_of(st["who"])
+            how = ("удалённо, если у камеры есть такая функция: " if st["who"] == REMOTE
+                   else "на месте: " if who == to else f"передать ({WHO_SHORT.get(who, who)}): ")
+            todo.append(("" if i == 0 else "не поможет — ") + how + st["do"])
+        single = load_settings()["routing"] == "single_window"
+        t = dict(t, recipient=SINGLE_WINDOW if single else to, executor=to if single else None, fallback=None,
+                 work="; ".join(todo), cause="; ".join(st["cause"] for st in steps),
+                 check="vidit сверяет новые снимки камеры с порогами и эталоном; повторную заявку не отправляет",
+                 method={CONTRACTOR: "подрядчик решает сам: удалённо через свою систему или выезд",
+                         CITY: "выезд городской службы"}.get(to, "решение оператора"))
+        t.pop("onvif", None)
+    return case, send_ticket(t)
 
 
 def activate(case, t, i):
-    """Сделать активным шаг i: удалённый — «команда камере», иначе — заявка исполнителю. В заявке — что уже пробовали."""
+    """Сделать активным шаг i и отправить заявку исполнителю шага. Удалённый шаг подрядчик делает через свою систему
+    (если у камеры есть такая функция), vidit проверяет результат по новому снимку. В заявке — что уже пробовали.
+    В режиме «единое окно» все заявки уходят туда, исполнитель шага остаётся подсказкой."""
     steps = case["steps"]
     if i >= len(steps):
         case["state"], case["active"] = "engineer", None       # все шаги не помогли — решает инженер
@@ -131,10 +166,43 @@ def activate(case, t, i):
     case["active"] = i
     remote = st["who"] == REMOTE
     case["state"] = "remote" if remote else "sent"
-    t = dict(t, recipient=st["who"], work=st["do"], cause=st["cause"], check=st["check"],
-             onvif=st["onvif"] if remote else None, method="удалённо: команда камере, без выезда" if remote else "выезд",
+    single = load_settings()["routing"] == "single_window"
+    t = dict(t, recipient=SINGLE_WINDOW if single else st["who"], executor=st["who"] if single else None,
+             work=st["do"], cause=st["cause"], check=st["check"],
+             method="удалённо через систему подрядчика, без выезда; нет такой функции у камеры — выезд" if remote else "выезд",
              fallback=steps[i + 1]["who"] if i + 1 < len(steps) else None, tried="; ".join(case["history"]) or None)
+    t.pop("onvif", None)
     return case, send_ticket(t)
+
+
+def reconcile(cams, v):
+    """Контроль открытых заявок по новым снимкам (после пересборки findings.json).
+    Камера снова в норме — заявка закрывается сама или ждёт подтверждения человеком (настройка заказчика).
+    Камера всё ещё не видит — вторую заявку не шлём, отмечаем повтор в открытой."""
+    close = load_settings()["close"]
+    changed = False
+    for cid, rec in v.items():
+        case, cam = rec.get("case") or {}, cams.get(cid)
+        if case and cam and "seen_at" not in case:      # заявки, открытые до появления контроля: начинаем с текущего снимка
+            case["seen_at"], changed = cam.get("checked_at"), True
+            continue
+        if case.get("state") not in OPEN - {"verify"} or not cam or cam.get("checked_at") == case.get("seen_at"):
+            continue
+        case["seen_at"], changed = cam["checked_at"], True
+        if cam["status"] == "green":
+            note = f"новый снимок {cam['checked_at'][:16].replace('T', ' ')} — камера видит нормально"
+            case["history"].append(note)
+            if close == "auto":
+                case["state"], case["active"] = "closed", None
+                rec["ticket"] = dict(rec["ticket"], closed_at=now(), result=f"закрыто автоматически: {note}")
+            else:
+                case["state"] = "verify"
+                rec["ticket"] = dict(rec["ticket"], result=f"{note}; ждёт подтверждения человеком")
+        else:
+            case["repeats"] = case.get("repeats", 0) + 1
+            rec["ticket"] = dict(rec["ticket"], repeats=case["repeats"],
+                                 still=f"снимок {cam['checked_at'][:16].replace('T', ' ')}: камера всё ещё не видит — повторную заявку не отправляем")
+    return changed
 
 
 FEEDBACK = DATA / "operator_feedback.csv"
@@ -165,6 +233,9 @@ def drop_feedback(camera_id):
 def cameras():
     v = load_verdicts()
     out = load_findings()
+    if reconcile({c["camera_id"]: c for c in out}, v):
+        save_verdicts(v)
+        refresh_report()
     ap = DATA / "assistant.json"
     helper = json.loads(ap.read_text(encoding="utf-8")) if ap.exists() else {}
     for c in out:
@@ -178,6 +249,15 @@ def cameras():
 
 
 import assistant as helper  # noqa: E402  (src/ уже в sys.path)
+import report  # noqa: E402  (сводки для сайта считает src/report.py, сайт читает готовые app/static/report/*.json)
+
+
+def refresh_report():
+    """Пересобрать stats.json после изменений (решение оператора, настройки). Ошибка сводки не ломает работу."""
+    try:
+        report.write_stats()
+    except Exception as e:  # noqa: BLE001
+        print("report: не удалось пересобрать stats.json:", e)
 
 LLM = {"model": None, "checked": 0.0}
 
@@ -237,6 +317,12 @@ def set_verdict(camera_id: str, body: Verdict):
     if body.verdict == "report" and body.defect_type not in DEFECTS:
         raise HTTPException(400, f"неизвестный тип дефекта: {body.defect_type}")
     v = load_verdicts()
+    old = v.get(camera_id) or {}
+    if body.verdict in ("confirm", "report") and (old.get("case") or {}).get("state") in OPEN:
+        # заявка по камере уже открыта: вторую не отправляем, отмечаем повтор
+        old["case"]["repeats"] = old["case"].get("repeats", 0) + 1
+        save_verdicts(v)
+        return dict(old, duplicate=True)
     drop_feedback(camera_id)                         # новое решение заменяет прежнее
     if v.get(camera_id, {}).get("ticket"):
         recall_ticket(v[camera_id]["ticket"])       # прежнее решение с заявкой — заявку отзываем
@@ -251,7 +337,7 @@ def set_verdict(camera_id: str, body: Verdict):
             # оператор сам указал причину: система её пропустила или назвала неверно
             fault, action, remote, onvif, to = DEFECTS[body.defect_type]
             cam = dict(cams[camera_id], defects=[{"type": body.defect_type, "fault": fault, "severity": 3, "action": action,
-                                                  "remote_fixable": remote, "onvif": onvif, "recipient": to,
+                                                  "remote_fixable": remote, "onvif": onvif, "recipient": recipient_of(to),
                                                   "plan": PLANS[body.defect_type], "evidence": "оператор увидел на кадре"}])
             rec["defect_type"] = body.defect_type
             rec["case"], rec["ticket"] = start_case(cam, number, basis="отмечено оператором вручную")
@@ -260,6 +346,7 @@ def set_verdict(camera_id: str, body: Verdict):
             append_feedback(camera_id, "normal")
         v[camera_id] = rec
     save_verdicts(v)
+    refresh_report()
     return v.get(camera_id)
 
 
@@ -288,12 +375,61 @@ def step_result(camera_id: str, body: StepResult):
         case, rec["ticket"] = activate(case, rec["ticket"], i + 1)
     v[camera_id] = rec
     save_verdicts(v)
+    refresh_report()
+    return rec
+
+
+class Accept(BaseModel):
+    ok: bool
+
+
+@app.post("/api/camera/{camera_id}/accept")
+def accept(camera_id: str, body: Accept):
+    """Новый кадр в норме, заявка ждёт человека: принять работы или вернуть исполнителю."""
+    v = load_verdicts()
+    rec = v.get(camera_id)
+    if not rec or (rec.get("case") or {}).get("state") != "verify":
+        raise HTTPException(400, "заявка по камере не ждёт подтверждения")
+    case = rec["case"]
+    if body.ok:
+        case["state"], case["active"] = "closed", None
+        rec["ticket"] = dict(rec["ticket"], closed_at=now(), result="работы приняты: новый кадр в норме, подтвердил человек")
+    else:
+        case["state"] = "sent"
+        case["history"].append("новый кадр показан человеку, работы не приняты — вернули исполнителю")
+        rec["ticket"] = dict(rec["ticket"], result="работы не приняты — вернули исполнителю")
+    save_verdicts(v)
+    refresh_report()
     return rec
 
 
 @app.get("/api/plans")
 def plans():
-    return {"plans": PLANS, "faults": FAULTS, "remote": REMOTE}
+    return {"plans": PLANS, "faults": FAULTS, "remote": REMOTE, "contractor": CONTRACTOR}
+
+
+@app.get("/api/settings")
+def get_settings():
+    return {"value": load_settings(), "options": SETTINGS_RU}
+
+
+class Settings(BaseModel):
+    routing: Optional[str] = None
+    close: Optional[str] = None
+
+
+@app.post("/api/settings")
+def set_settings(body: Settings):
+    cur = load_settings()
+    for k, val in body.model_dump().items():
+        if val is None:
+            continue
+        if val not in SETTINGS_RU[k]:
+            raise HTTPException(400, f"{k}: одно из {', '.join(SETTINGS_RU[k])}")
+        cur[k] = val
+    SETTINGS.write_text(json.dumps(cur, ensure_ascii=False, indent=1), encoding="utf-8")
+    refresh_report()
+    return {"value": cur, "options": SETTINGS_RU}
 
 
 # ---------------- Открытые камеры: дорожные камеры Финляндии (Fintraffic / digitraffic.fi) ----------------
@@ -368,6 +504,11 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 def index():
     return FileResponse(STATIC / "index.html")
 
+
+try:                                   # при старте сервера сводки пересобираются заново
+    report.main()
+except Exception as e:  # noqa: BLE001
+    print("report: сводки не собраны:", e)
 
 if __name__ == "__main__":
     print("vidit: http://localhost:8000")
